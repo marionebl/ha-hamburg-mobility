@@ -153,3 +153,29 @@ async def test_gbfs_v2_stadtrad_handwritten_fixture_with_headers(session, fixtur
     assert sent["DB-Api-Key"] == "key" and sent["DB-Client-Id"] == "id"
     assert stations[0].name == "Hoheluftbrücke" and stations[0].vehicles_available == 7
     assert [n["id"] for n in near] == ["s1"]  # s2 is far away
+
+
+async def test_gbfs_static_feeds_are_cached_so_stadtrad_stays_in_the_free_plan(session, fixture):
+    """DB API Marketplace Free-Plan: 1,000 calls per day. Only station_status may be fetched per poll."""
+    base = "https://apis.deutschebahn.com/db-api-marketplace/apis/shared-mobility-gbfs/v2/de/StadtRadHamburg/"
+    fx = fixture("stadtrad_gbfs_v2_handwritten.json")
+    with aioresponses() as m:
+        for f in ("gbfs", "station_information", "station_status"):
+            m.get(base + f, payload=fx[f], repeat=True)
+        c = GbfsClient(session, base + "gbfs")
+        for _ in range(3):
+            await c.stations()
+        calls = {str(k[1]).rsplit("/", 1)[1]: len(v) for k, v in m.requests.items()}
+    assert calls == {"gbfs": 1, "station_information": 1, "station_status": 3}
+
+
+def test_stadtrad_polling_fits_the_free_plan():
+    from datetime import timedelta
+    import importlib.util, pathlib
+    spec = importlib.util.spec_from_file_location(
+        "hm_const", pathlib.Path(__file__).parents[2] / "custom_components/hamburg_mobility/const.py")
+    const = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(const)
+    polls = timedelta(days=1) / const.STADTRAD_INTERVAL
+    # one station_status per poll, discovery and station list once a day; half the plan leaves room for restarts
+    assert polls + 2 <= 500

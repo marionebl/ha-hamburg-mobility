@@ -27,7 +27,7 @@ The home location is the `zone.home` zone. Only one instance can be added. The p
 | Cambio Hamburg | car-share stations and vehicle classes | Unofficial public endpoint. Cambio asks for at most 1 request per day, so stations are cached for 24 hours. No live availability without an account. |
 | Cambio customer account (my.cambio-carsharing.de) | live availability and booking | Your own login, optional, see [Cambio account](#cambio-account). Unofficial. |
 | Getaround (GBFS v3) | free cars with live position | Public GBFS feed, refreshed every 10 minutes. |
-| StadtRAD Hamburg (GBFS v2 via DB API Marketplace) | bike stations and bikes | Needs your own DB API Marketplace key. Only queried when both StadtRAD fields are set, every 2 minutes. |
+| StadtRAD Hamburg (GBFS v2 via DB API Marketplace) | bike stations with bike counts | Needs your own DB API Marketplace key ("Shared Mobility GBFS", Free-Plan: 1,000 calls per day). Only queried when both StadtRAD fields are set: station status every 5 minutes, discovery and station list once a day (about 290 calls per day). |
 | MILES | | Not supported yet. |
 
 Map data: OpenStreetMap contributors (default), or Google Maps when a key is set (Google's terms apply).

@@ -20,7 +20,7 @@ EVENT_PLAN_UPDATED = "hamburg_mobility_plan_updated"
 CAMBIO_INTERVAL = timedelta(hours=24)  # Cambio asks for at most 1 request per day
 CAMBIO_RETRY = timedelta(hours=1)  # only while there is no data at all
 GETAROUND_INTERVAL = timedelta(minutes=10)
-STADTRAD_INTERVAL = timedelta(minutes=2)
+STADTRAD_INTERVAL = timedelta(minutes=5)  # DB API Free-Plan: 1,000 calls per day
 DEPARTURES_INTERVAL = timedelta(minutes=2)  # Transitous asks for low load
 AIR_QUALITY_INTERVAL = timedelta(minutes=30)  # about 1,440 Air Quality requests a month
 

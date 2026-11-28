@@ -65,10 +65,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HmConfigEntry) -> bool:
 
     headers = stadtrad_headers(entry)
 
+    # One client, so discovery and the station list stay cached. StadtRAD is station-based:
+    # station_status has the bike counts, so the free-bike feed is not polled (saves calls).
+    stadtrad_client = GbfsClient(session, STADTRAD_HAMBURG, headers=headers, contact=contact)
+
     async def stadtrad():
-        client = GbfsClient(session, STADTRAD_HAMBURG, headers=headers, contact=contact)
-        return {"stations": [s.to_dict() for s in await client.stations()],
-                "vehicles": [v.to_dict() for v in await client.vehicles()]}
+        return {"stations": [s.to_dict() for s in await stadtrad_client.stations()], "vehicles": []}
 
     c_cambio = SourceCoordinator(hass, entry, "cambio", CAMBIO_INTERVAL, cambio, [], retry=CAMBIO_RETRY)
     c_getaround = SourceCoordinator(hass, entry, "getaround", GETAROUND_INTERVAL, getaround, [])

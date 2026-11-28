@@ -1,6 +1,7 @@
 """Generic GBFS client (v2.x and v3.x), used for Getaround and StadtRAD."""
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,6 +16,11 @@ GETAROUND_HAMBURG = "https://getaround.com/gbfs/v3/hamburg/gbfs"
 STADTRAD_HAMBURG = (
     "https://apis.deutschebahn.com/db-api-marketplace/apis/shared-mobility-gbfs/v2/de/StadtRadHamburg/gbfs"
 )
+
+
+# Feeds that change rarely; fetched once a day (DB API Free-Plan: 1,000 calls per day).
+_STATIC_FEEDS = {"station_information", "vehicle_types", "system_information"}
+_STATIC_TTL_S = 24 * 3600
 
 
 @dataclass
@@ -56,6 +62,7 @@ class GbfsClient:
         self._session, self._url = session, discovery_url
         self._headers = {"User-Agent": f"{USER_AGENT} {contact}" if contact else USER_AGENT, **(headers or {})}
         self._feeds: dict[str, str] | None = None
+        self._static: dict[str, tuple[float, dict[str, Any]]] = {}
 
     async def _json(self, url: str) -> dict[str, Any]:
         async with self._session.get(url, headers=self._headers,
@@ -70,8 +77,16 @@ class GbfsClient:
             feeds = disc.get("feeds") or next(iter(disc.values()))["feeds"]
             self._feeds = {f["name"]: f["url"] for f in feeds}
         for name in names:
-            if name in self._feeds:
-                return (await self._json(self._feeds[name]))["data"]
+            if name not in self._feeds:
+                continue
+            if name in _STATIC_FEEDS:
+                hit = self._static.get(name)
+                if hit and time.monotonic() - hit[0] < _STATIC_TTL_S:
+                    return hit[1]
+            data = (await self._json(self._feeds[name]))["data"]
+            if name in _STATIC_FEEDS:
+                self._static[name] = (time.monotonic(), data)
+            return data
         return None
 
     async def vehicles(self) -> list[GbfsVehicle]:
