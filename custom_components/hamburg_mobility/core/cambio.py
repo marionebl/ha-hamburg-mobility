@@ -23,16 +23,17 @@ class CapacityProfile:
     cargo_bike: bool  # carries a cargo bike (about 2.4 m)
 
 
-# Cambio's class names give no seat count or load length, so every entry below is an
-# ASSUMPTION from typical models of that size class, not verified with Cambio.
+# Seats come from Cambio's open data descriptions where they state them
+# (GET cwapi.cambio-carsharing.com/opendata/v1/mandator/HAM/vehicles, checked 2026-11-28).
+# Everything else, and all load sizes (bike / cargo bike), are ASSUMPTIONS from typical models.
 CLASS_PROFILES: dict[str, CapacityProfile] = {
-    "S Kleinwagen": CapacityProfile(4, False, False),  # small car; seats assumed 4 (up!-sized)
-    "S E-Kleinwagen": CapacityProfile(5, False, False),  # Corsa-e, named in Cambio's station texts
-    "M E-Kompakt": CapacityProfile(5, False, False),  # ID.3-like: ~1.6 m load length folded
-    "M Kombi": CapacityProfile(5, True, False),  # estate: ~1.8 m+ with seats folded
-    "M Hochdachkombi": CapacityProfile(5, True, False),  # high-roof estate; assumed under 2.4 m
-    "M Transporter M": CapacityProfile(3, True, True),  # panel van; seats assumed 3 (cargo cab)
-    "L Transporter L": CapacityProfile(3, True, True),  # large van; seats assumed 3 (cargo cab)
+    "S Kleinwagen": CapacityProfile(4, False, False),  # no description; seats assumed 4 (up!-sized)
+    "S E-Kleinwagen": CapacityProfile(5, False, False),  # no description; Corsa-e, named in station texts
+    "M E-Kompakt": CapacityProfile(5, False, False),  # no description; ID.3-like, ~1.6 m load length folded
+    "M Kombi": CapacityProfile(5, True, False),  # "5-Sitzer Kombi": 5 seats stated; ~1.8 m+ folded assumed
+    "M Hochdachkombi": CapacityProfile(5, True, False),  # "5-Sitzer Minivan": 5 stated; under 2.4 m assumed
+    "M Transporter M": CapacityProfile(2, True, True),  # "2 oder 3-Sitzer": only 2 is guaranteed
+    "L Transporter L": CapacityProfile(3, True, True),  # "3-Sitzer Transporter": 3 stated
 }
 _UNKNOWN_CLASS = CapacityProfile(4, False, False)  # unknown name: assume the smallest, safest case
 

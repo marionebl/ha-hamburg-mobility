@@ -9,9 +9,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.location import has_location
 
-from .const import CONF_CONTACT, CONF_STADTRAD_API_KEY, CONF_STADTRAD_CLIENT_ID, CONF_STOPS
+from .const import (
+    CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_STADTRAD_API_KEY,
+    CONF_STADTRAD_CLIENT_ID, CONF_STOPS,
+)
 from .coordinator import DeparturesCoordinator, SourceCoordinator
-from .core import TransitousClient
+from .core import CambioAccount, TransitousClient
 
 _LATLON = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
 _ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
@@ -23,6 +26,7 @@ class HmData:
     getaround: SourceCoordinator
     stadtrad: SourceCoordinator | None
     departures: list[DeparturesCoordinator] = field(default_factory=list)
+    cambio_account: CambioAccount | None = None  # only when username and password are set
     last_plan: dict[str, Any] | None = None  # full result incl. geometry, for the map
 
 
@@ -67,6 +71,14 @@ def resolve_place(hass: HomeAssistant, value: str | None) -> str | tuple[float, 
 
 def entry_contact(entry: ConfigEntry) -> str | None:
     return settings(entry).get(CONF_CONTACT) or None
+
+
+def build_cambio_account(session, entry: ConfigEntry) -> CambioAccount | None:
+    s = settings(entry)
+    if s.get(CONF_CAMBIO_USERNAME) and s.get(CONF_CAMBIO_PASSWORD):
+        return CambioAccount(session, s[CONF_CAMBIO_USERNAME], s[CONF_CAMBIO_PASSWORD],
+                             s.get(CONF_CAMBIO_PIN) or None, entry_contact(entry))
+    return None
 
 
 def stadtrad_headers(entry: ConfigEntry) -> dict[str, str] | None:

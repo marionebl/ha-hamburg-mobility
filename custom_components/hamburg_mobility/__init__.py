@@ -17,7 +17,10 @@ from .const import (
 )
 from .coordinator import DeparturesCoordinator, SourceCoordinator
 from .core import GETAROUND_HAMBURG, STADTRAD_HAMBURG, CambioClient, GbfsClient, TransitousClient
-from .data import HmConfigEntry, HmData, entry_contact, parse_stops, resolve_stop, settings, stadtrad_headers
+from .data import (
+    HmConfigEntry, HmData, build_cambio_account, entry_contact, parse_stops, resolve_stop, settings,
+    stadtrad_headers,
+)
 from .http import HamburgMobilityMapView
 from .services import async_register_services
 
@@ -25,7 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor"]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 _FRONTEND_DIR = Path(__file__).parent / "frontend"
-_VERSION = "0.1.0"  # cache-busting for the panel module; keep in sync with manifest.json
+_VERSION = "0.2.0"  # cache-busting for the panel module; keep in sync with manifest.json
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -64,7 +67,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HmConfigEntry) -> bool:
     client = TransitousClient(session, contact)
     deps = [DeparturesCoordinator(hass, entry, client, stop, resolve_stop, DEPARTURES_INTERVAL)
             for stop in parse_stops(cfg.get("stops"))]
-    entry.runtime_data = HmData(c_cambio, c_getaround, c_stadtrad, deps)
+    entry.runtime_data = HmData(c_cambio, c_getaround, c_stadtrad, deps,
+                                cambio_account=build_cambio_account(session, entry))
 
     # async_refresh (not async_config_entry_first_refresh): a dead source must not block setup.
     for coordinator in (c_cambio, c_getaround, c_stadtrad, *deps):

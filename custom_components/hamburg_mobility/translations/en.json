@@ -8,15 +8,27 @@
           "contact": "Contact (optional)",
           "stops": "Stops for departure sensors (optional)",
           "stadtrad_client_id": "StadtRAD DB-Client-Id (optional)",
-          "stadtrad_api_key": "StadtRAD DB-Api-Key (optional)"
+          "stadtrad_api_key": "StadtRAD DB-Api-Key (optional)",
+          "cambio_username": "Cambio username (optional)",
+          "cambio_password": "Cambio password (optional)",
+          "cambio_pin": "Cambio PIN (optional)"
         },
         "data_description": {
           "contact": "Added to the User-Agent sent to Transitous, e.g. an email address, so the operators can reach you.",
           "stops": "Comma-separated stop names, e.g. Hoheluftbrücke, Dammtor. One sensor per stop.",
           "stadtrad_client_id": "From the DB API Marketplace. StadtRAD is only queried when both StadtRAD fields are set.",
-          "stadtrad_api_key": "From the DB API Marketplace."
+          "stadtrad_api_key": "From the DB API Marketplace.",
+          "cambio_username": "Your login for my.cambio-carsharing.de. With username and password, plan_trip checks live availability and the cambio_* services work.",
+          "cambio_password": "Stored in this Home Assistant config entry. Never logged.",
+          "cambio_pin": "4-digit PIN that Cambio asks for to confirm or cancel a booking. Needed for cambio_book and cambio_cancel only."
         }
       }
+    },
+    "error": {
+      "invalid_auth": "Cambio rejected the username or password.",
+      "cannot_connect": "Could not reach Cambio.",
+      "cambio_incomplete": "Give both the Cambio username and password, or neither.",
+      "invalid_pin": "The PIN must be exactly 4 digits."
     }
   },
   "options": {
@@ -27,15 +39,27 @@
           "contact": "Contact (optional)",
           "stops": "Stops for departure sensors (optional)",
           "stadtrad_client_id": "StadtRAD DB-Client-Id (optional)",
-          "stadtrad_api_key": "StadtRAD DB-Api-Key (optional)"
+          "stadtrad_api_key": "StadtRAD DB-Api-Key (optional)",
+          "cambio_username": "Cambio username (optional)",
+          "cambio_password": "Cambio password (optional)",
+          "cambio_pin": "Cambio PIN (optional)"
         },
         "data_description": {
           "contact": "Added to the User-Agent sent to Transitous, e.g. an email address, so the operators can reach you.",
           "stops": "Comma-separated stop names, e.g. Hoheluftbrücke, Dammtor. One sensor per stop.",
           "stadtrad_client_id": "From the DB API Marketplace. StadtRAD is only queried when both StadtRAD fields are set.",
-          "stadtrad_api_key": "From the DB API Marketplace."
+          "stadtrad_api_key": "From the DB API Marketplace.",
+          "cambio_username": "Your login for my.cambio-carsharing.de. With username and password, plan_trip checks live availability and the cambio_* services work.",
+          "cambio_password": "Stored in this Home Assistant config entry. Never logged.",
+          "cambio_pin": "4-digit PIN that Cambio asks for to confirm or cancel a booking. Needed for cambio_book and cambio_cancel only."
         }
       }
+    },
+    "error": {
+      "invalid_auth": "Cambio rejected the username or password.",
+      "cannot_connect": "Could not reach Cambio.",
+      "cambio_incomplete": "Give both the Cambio username and password, or neither.",
+      "invalid_pin": "The PIN must be exactly 4 digits."
     }
   },
   "services": {
@@ -66,12 +90,16 @@
         "include_geometry": {
           "name": "Include geometry",
           "description": "Include the full route polylines per leg. They are large and rarely needed; the map panel always has them."
+        },
+        "return_at": {
+          "name": "Return at",
+          "description": "When the car is returned to its Cambio station. With a Cambio account configured, the car_share option is then checked against live availability for the window from pickup to this time (option.availability). Without it, availability is not checked."
         }
       }
     },
     "sharing_nearby": {
       "name": "Sharing nearby",
-      "description": "List shared vehicles near a location, nearest first: Cambio stations (station-based cars; the car count is NOT live), Getaround cars (live positions) and StadtRAD bikes (live, only when an API key is configured). Each result has provider, name, distance_m, lat, lon, classes (vehicle types), count and a live flag.",
+      "description": "List shared vehicles near a location, nearest first: Cambio stations (station-based cars; the car count is NOT live), Getaround cars (live positions) and StadtRAD bikes (live, only when an API key is configured). Each result has provider, name, distance_m, lat, lon, classes (vehicle types), count and a live flag; Cambio results also have station_id.",
       "fields": {
         "location": {
           "name": "Location",
@@ -108,6 +136,76 @@
         "when": {
           "name": "When",
           "description": "Time to check. Naive times are Europe/Berlin. Default: now."
+        }
+      }
+    },
+    "cambio_availability": {
+      "name": "Cambio availability",
+      "description": "Check which Cambio cars are free for a time window, using the configured Cambio account. Returns booking proposals (id, station, class, begin, end, flags requested_station / requested_class / requested_period that say whether the proposal matches the request). This books NOTHING and costs nothing. Proposal ids expire quickly. Needs a Cambio account in the integration options.",
+      "fields": {
+        "station_id": {
+          "name": "Station id",
+          "description": "Cambio station id (from sharing_nearby, field station_id). Give this or location, not both. Default: search around location."
+        },
+        "location": {
+          "name": "Location",
+          "description": "Center of the search. 'lat,lon' or an entity_id with latitude/longitude. Default: the home zone. The server proposes stations nearby."
+        },
+        "vehicle_class": {
+          "name": "Vehicle class",
+          "description": "Cambio vehicle class, by id or name, e.g. '31-455' or 'M Kombi'. Give this or profile."
+        },
+        "profile": {
+          "name": "Travel party",
+          "description": "Pick the class that fits this travel party instead: alone, adult_child, two_adults or family (same meaning as in plan_trip)."
+        },
+        "begin": {
+          "name": "Begin",
+          "description": "Pickup time. Naive times are Europe/Berlin."
+        },
+        "end": {
+          "name": "End",
+          "description": "Return time. Naive times are Europe/Berlin."
+        },
+        "max_deviation_minutes": {
+          "name": "Max deviation",
+          "description": "How far Cambio may shift the booking period to find a car (0 = exactly as requested, default 30)."
+        }
+      }
+    },
+    "cambio_book": {
+      "name": "Cambio book (costs money)",
+      "description": "BOOK a Cambio car from a proposal returned by cambio_availability. THIS COSTS MONEY and creates a real booking on the user's Cambio account. Only call it after the user explicitly agreed to that exact proposal (station, class, times). Without confirm: true it refuses and does nothing. Needs the Cambio PIN in the integration options.",
+      "fields": {
+        "proposal_id": {
+          "name": "Proposal id",
+          "description": "The id of the proposal the user agreed to."
+        },
+        "confirm": {
+          "name": "Confirm",
+          "description": "Must be true. Set it only when the user explicitly agreed to book this exact proposal."
+        },
+        "projected_range": {
+          "name": "Projected range",
+          "description": "Expected distance in km. Only needed for electric cars when Cambio asks for it (proposal range_required)."
+        }
+      }
+    },
+    "cambio_bookings": {
+      "name": "Cambio bookings",
+      "description": "List the upcoming and recent bookings of the configured Cambio account (id, station, class, vehicle, begin, end, cancelled). Read-only."
+    },
+    "cambio_cancel": {
+      "name": "Cambio cancel booking",
+      "description": "CANCEL a Cambio booking. Cancellation fees can apply. Only call it after the user explicitly agreed to cancel that exact booking. Without confirm: true it refuses and does nothing. Needs the Cambio PIN in the integration options.",
+      "fields": {
+        "booking_id": {
+          "name": "Booking id",
+          "description": "The booking id from cambio_bookings or cambio_book."
+        },
+        "confirm": {
+          "name": "Confirm",
+          "description": "Must be true. Set it only when the user explicitly agreed to cancel this booking."
         }
       }
     }

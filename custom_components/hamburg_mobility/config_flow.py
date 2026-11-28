@@ -1,14 +1,20 @@
 """Config and options flow. Single instance (manifest: single_config_entry)."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
-from .const import CONF_CONTACT, CONF_STADTRAD_API_KEY, CONF_STADTRAD_CLIENT_ID, CONF_STOPS, DOMAIN
+from .const import (
+    CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_STADTRAD_API_KEY,
+    CONF_STADTRAD_CLIENT_ID, CONF_STOPS, DOMAIN,
+)
+from .core import CambioAccount, CambioAuthError, CambioError
 
 _TEXT = TextSelector()
 _SECRET = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
@@ -17,16 +23,48 @@ SCHEMA = vol.Schema({
     vol.Optional(CONF_STOPS): _TEXT,
     vol.Optional(CONF_STADTRAD_CLIENT_ID): _TEXT,
     vol.Optional(CONF_STADTRAD_API_KEY): _SECRET,
+    vol.Optional(CONF_CAMBIO_USERNAME): _TEXT,
+    vol.Optional(CONF_CAMBIO_PASSWORD): _SECRET,
+    vol.Optional(CONF_CAMBIO_PIN): _SECRET,
 })
+_CAMBIO_KEYS = (CONF_CAMBIO_USERNAME, CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN)
+
+
+async def _validate(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, str]:
+    """Check the Cambio fields. A real login proves the credentials; the PIN can only be checked by format."""
+    errors: dict[str, str] = {}
+    user, password, pin = (data.get(k) for k in _CAMBIO_KEYS)
+    if bool(user) != bool(password):
+        errors["base"] = "cambio_incomplete"
+    if pin and not re.fullmatch(r"\d{4}", pin):
+        errors[CONF_CAMBIO_PIN] = "invalid_pin"
+    if user and password and not errors:
+        try:
+            await CambioAccount(async_get_clientsession(hass), user, password).login()
+        except CambioAuthError:
+            errors["base"] = "invalid_auth"
+        except CambioError:
+            errors["base"] = "cannot_connect"
+    return errors
+
+
+def _with_cleared_cambio(data: dict[str, Any]) -> dict[str, Any]:
+    """Options override the setup data, so an emptied field must be stored as empty, not omitted."""
+    return {**{k: "" for k in _CAMBIO_KEYS}, **data}
 
 
 class HamburgMobilityConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="Hamburg Mobility", data=user_input)
-        return self.async_show_form(step_id="user", data_schema=SCHEMA)
+            errors = await _validate(self.hass, user_input)
+            if not errors:
+                return self.async_create_entry(title="Hamburg Mobility", data=user_input)
+        return self.async_show_form(
+            step_id="user", errors=errors,
+            data_schema=self.add_suggested_values_to_schema(SCHEMA, user_input or {}))
 
     @staticmethod
     @callback
@@ -36,8 +74,12 @@ class HamburgMobilityConfigFlow(ConfigFlow, domain=DOMAIN):
 
 class HamburgMobilityOptionsFlow(OptionsFlowWithReload):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        current = {**self.config_entry.data, **self.config_entry.options}
+            errors = await _validate(self.hass, user_input)
+            if not errors:
+                return self.async_create_entry(data=_with_cleared_cambio(user_input))
+        current = user_input or {**self.config_entry.data, **self.config_entry.options}
         return self.async_show_form(
-            step_id="init", data_schema=self.add_suggested_values_to_schema(SCHEMA, current))
+            step_id="init", errors=errors,
+            data_schema=self.add_suggested_values_to_schema(SCHEMA, current))

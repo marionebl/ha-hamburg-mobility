@@ -12,11 +12,14 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, EVENT_PLAN_UPDATED, KINDS, PANEL_PATH
-from .core import PROFILES, TransitousClient, TransitousError, is_bike_restricted, plan_trip_result
+from .const import CONF_CAMBIO_PIN, DOMAIN, EVENT_PLAN_UPDATED, KINDS, PANEL_PATH
+from .core import (
+    PROFILES, CambioAccount, CambioAuthError, CambioError, TransitousClient, TransitousError, VehicleClass,
+    is_bike_restricted, pick_class, plan_trip_result,
+)
 from .core.geo import haversine_m
 from .core.rules import BERLIN
-from .data import HmData, entry_contact, resolve_place, resolve_stop
+from .data import HmData, entry_contact, resolve_place, resolve_stop, settings
 
 _NETWORK_ERRORS = (TransitousError, aiohttp.ClientError, TimeoutError)
 
@@ -27,6 +30,7 @@ PLAN_SCHEMA = vol.Schema({
     vol.Optional("arrive_by", default=False): cv.boolean,
     vol.Optional("profile", default="alone"): vol.In(list(PROFILES)),
     vol.Optional("include_geometry", default=False): cv.boolean,
+    vol.Optional("return_at"): cv.datetime,
 })
 SHARING_SCHEMA = vol.Schema({
     vol.Optional("location"): cv.string,
@@ -38,6 +42,21 @@ DEPARTURES_SCHEMA = vol.Schema({
     vol.Optional("count", default=5): vol.All(vol.Coerce(int), vol.Range(min=1, max=20)),
 })
 BIKE_RULES_SCHEMA = vol.Schema({vol.Optional("when"): cv.datetime})
+CAMBIO_AVAILABILITY_SCHEMA = vol.Schema({
+    vol.Exclusive("station_id", "where"): cv.string,
+    vol.Exclusive("location", "where"): cv.string,
+    vol.Exclusive("vehicle_class", "class"): cv.string,
+    vol.Exclusive("profile", "class"): vol.In(list(PROFILES)),
+    vol.Required("begin"): cv.datetime,
+    vol.Required("end"): cv.datetime,
+    vol.Optional("max_deviation_minutes", default=30): vol.All(vol.Coerce(int), vol.Range(min=0, max=240)),
+})
+CAMBIO_BOOK_SCHEMA = vol.Schema({
+    vol.Required("proposal_id"): cv.string,
+    vol.Required("confirm"): cv.boolean,
+    vol.Optional("projected_range"): vol.All(vol.Coerce(int), vol.Range(min=1, max=2000)),
+})
+CAMBIO_CANCEL_SCHEMA = vol.Schema({vol.Required("booking_id"): cv.string, vol.Required("confirm"): cv.boolean})
 
 
 def _data(hass: HomeAssistant) -> HmData:
@@ -72,10 +91,11 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
     p = call.data
     when = _berlin(p.get("when"))
     entry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
+    return_at = _berlin(p["return_at"]) if p.get("return_at") else None
     try:
         result = await plan_trip_result(
             async_get_clientsession(hass), _place(hass, p.get("origin")), _place(hass, p["destination"]),
-            when, p["arrive_by"], p["profile"], entry_contact(entry))
+            when, p["arrive_by"], p["profile"], entry_contact(entry), return_at, d.cambio_account)
     except ValueError as err:  # place not found
         raise ServiceValidationError(str(err)) from err
     except _NETWORK_ERRORS as err:
@@ -111,7 +131,7 @@ def _sharing_items(d: HmData, lat: float, lon: float, radius: float, kinds: list
     if "cambio" in kinds:
         for s in d.cambio.data:
             add("cambio", s["name"], s["lat"], s["lon"], classes=[c["name"] for c in s["classes"]],
-                count=s["vehicle_count"], live=False)
+                count=s["vehicle_count"], live=False, station_id=s["id"])
         if d.cambio.error:
             errors["cambio"] = d.cambio.error
     if "getaround" in kinds:
@@ -173,12 +193,120 @@ async def _bike_rules(call: ServiceCall) -> ServiceResponse:
     return {"restricted": restricted, "reason": reason, "at": when.isoformat()}
 
 
+def _account(hass: HomeAssistant) -> CambioAccount:
+    account = _data(hass).cambio_account
+    if account is None:
+        raise ServiceValidationError(
+            "No Cambio account is configured. Add the Cambio username and password in the "
+            "integration options (Settings > Devices & services > Hamburg Mobility > Configure).")
+    return account
+
+
+def _require_confirm(call: ServiceCall, what: str) -> None:
+    if call.data["confirm"] is not True:
+        raise ServiceValidationError(
+            f"Not executed: {what}. Ask the user to agree to exactly this, then call again with confirm: true.")
+
+
+def _require_pin(hass: HomeAssistant) -> None:
+    entry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
+    if not settings(entry).get(CONF_CAMBIO_PIN):
+        raise ServiceValidationError(
+            "No Cambio PIN is configured. Cambio asks for the 4-digit PIN to confirm or cancel a booking; "
+            "add it in the integration options.")
+
+
+async def _cambio_call(coro):
+    try:
+        return await coro
+    except CambioAuthError as err:
+        raise HomeAssistantError(
+            f"Cambio login failed, check the credentials in the integration options ({err})") from err
+    except (CambioError, *_NETWORK_ERRORS) as err:
+        raise HomeAssistantError(f"Cambio request failed: {err}") from err
+
+
+def _resolve_class(d: HmData, call: ServiceCall, station_id: str | None) -> str:
+    """vehicle_class (id or name), or the class that fits `profile` (at that station, or anywhere)."""
+    stations = [s for s in d.cambio.data if station_id is None or s["id"] == station_id]
+    if not stations:
+        raise ServiceValidationError(
+            "Unknown Cambio station id" if station_id else "Cambio station data is not loaded yet, try again")
+    classes = {c["id"]: c for s in stations for c in s["classes"] if c.get("id")}
+    p = call.data
+    if p.get("vehicle_class"):
+        wanted = p["vehicle_class"].strip().lower()
+        for c in classes.values():
+            if wanted in (c["id"].lower(), c["name"].lower()):
+                return c["id"]
+        raise ServiceValidationError(
+            f"Unknown vehicle class {p['vehicle_class']!r}. Known: " + ", ".join(
+                f"{c['name']} ({c['id']})" for c in classes.values()))
+    if not p.get("profile"):
+        raise ServiceValidationError("Give vehicle_class or profile")
+    pick = pick_class([VehicleClass(**c) for c in classes.values()], PROFILES[p["profile"]])
+    if not pick:
+        raise ServiceValidationError(f"No Cambio class has {PROFILES[p['profile']].party_size} seats")
+    return pick[0].id
+
+
+async def _cambio_availability(call: ServiceCall) -> ServiceResponse:
+    d, p = _data(call.hass), call.data
+    account = _account(call.hass)
+    begin, end = _berlin(p["begin"]), _berlin(p["end"])
+    if end <= begin:
+        raise ServiceValidationError("end must be after begin")
+    station_id = p.get("station_id")
+    where = None
+    if station_id is None:
+        loc = _place(call.hass, p.get("location"))
+        if isinstance(loc, str):
+            raise ServiceValidationError("location must be 'lat,lon' or an entity with coordinates")
+        where = {"lat": loc[0], "lon": loc[1]}
+    class_id = _resolve_class(d, call, station_id)
+    deviation = f"PT{p['max_deviation_minutes']}M"
+    proposals = await _cambio_call(account.check_availability(
+        class_id, begin, end, station_id=station_id, center=(loc[0], loc[1]) if where else None,
+        max_deviation=deviation))
+    return {
+        "query": {"station_id": station_id, "location": where, "vehicle_class_id": class_id,
+                  "begin": begin.isoformat(), "end": end.isoformat(), "max_deviation": deviation},
+        "proposals": [x.to_dict() for x in proposals],
+        "note": "Proposals book nothing. Booking costs money: show the user the exact proposal and call "
+                "cambio_book only after they agreed to it.",
+    }
+
+
+async def _cambio_book(call: ServiceCall) -> ServiceResponse:
+    # Checks first, no network before all of them pass.
+    _require_confirm(call, "cambio_book creates a Cambio booking that costs money")
+    account = _account(call.hass)
+    _require_pin(call.hass)
+    booking = await _cambio_call(account.book(call.data["proposal_id"], call.data.get("projected_range")))
+    return {"booked": True, "booking": booking}
+
+
+async def _cambio_bookings(call: ServiceCall) -> ServiceResponse:
+    return {"bookings": await _cambio_call(_account(call.hass).bookings())}
+
+
+async def _cambio_cancel(call: ServiceCall) -> ServiceResponse:
+    _require_confirm(call, "cambio_cancel cancels a Cambio booking (cancellation fees can apply)")
+    account = _account(call.hass)
+    _require_pin(call.hass)
+    return await _cambio_call(account.cancel(call.data["booking_id"]))
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     for name, handler, schema in (
         ("plan_trip", _plan_trip, PLAN_SCHEMA),
         ("sharing_nearby", _sharing_nearby, SHARING_SCHEMA),
         ("departures", _departures, DEPARTURES_SCHEMA),
         ("bike_rules", _bike_rules, BIKE_RULES_SCHEMA),
+        ("cambio_availability", _cambio_availability, CAMBIO_AVAILABILITY_SCHEMA),
+        ("cambio_book", _cambio_book, CAMBIO_BOOK_SCHEMA),
+        ("cambio_bookings", _cambio_bookings, vol.Schema({})),
+        ("cambio_cancel", _cambio_cancel, CAMBIO_CANCEL_SCHEMA),
     ):
         hass.services.async_register(DOMAIN, name, handler, schema=schema,
                                      supports_response=SupportsResponse.ONLY)

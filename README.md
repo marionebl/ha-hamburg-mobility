@@ -14,6 +14,7 @@ Plan multimodal trips in Hamburg and see car- and bike-sharing on a map.
    - `contact`: added to the Transitous User-Agent (an email address, so the operators can reach you).
    - `stops`: comma-separated stop names, one departure sensor each.
    - `stadtrad_client_id`, `stadtrad_api_key`: DB API Marketplace credentials for StadtRAD.
+   - `cambio_username`, `cambio_password`, `cambio_pin`: your own Cambio account, see [Cambio account](#cambio-account).
 
 The home location is the `zone.home` zone. Only one instance can be added. The panel loads Leaflet from unpkg and map tiles from OpenStreetMap in your browser, so the browser needs internet access.
 
@@ -22,7 +23,8 @@ The home location is the `zone.home` zone. Only one instance can be added. The p
 | Source | Used for | Terms |
 | --- | --- | --- |
 | [Transitous](https://transitous.org) (MOTIS 2) | routing, geocoding, departures | Free public service. Credit Transitous, send a User-Agent with contact details (set `contact`), keep the request volume low. Sensors poll every 2 minutes; a trip plan costs 4 plan requests plus geocoding. |
-| Cambio Hamburg | car-share stations and vehicle classes | Unofficial public endpoint. Cambio asks for at most 1 request per day, so stations are cached for 24 hours. No live availability. |
+| Cambio Hamburg | car-share stations and vehicle classes | Unofficial public endpoint. Cambio asks for at most 1 request per day, so stations are cached for 24 hours. No live availability without an account. |
+| Cambio customer account (my.cambio-carsharing.de) | live availability and booking | Your own login, optional, see [Cambio account](#cambio-account). Unofficial. |
 | Getaround (GBFS v3) | free cars with live position | Public GBFS feed, refreshed every 10 minutes. |
 | StadtRAD Hamburg (GBFS v2 via DB API Marketplace) | bike stations and bikes | Needs your own DB API Marketplace key. Only queried when both StadtRAD fields are set, every 2 minutes. |
 | MILES | | Not supported yet. |
@@ -54,6 +56,7 @@ data:
   arrive_by: false
   profile: adult_child
   include_geometry: false      # route polylines are large; the map always has them
+  return_at: "2026-12-05 18:00:00"  # optional: when the Cambio car comes back; see Cambio account
 ```
 
 Response: `origin`, `destination` (`name`, `lat`, `lon`), `notes` (why a strategy gave nothing), `options` (id, strategy `transit|bike|bike_transit|car_share`, `legs`, `start`, `end`, `duration_s`, `transfers`, `violations`, `warnings`, `summary`, `score`; best first, options with violations last), `bike_rule` (`restricted`, `reason`, `at`), `map_path` (`/hamburg-mobility`). The full result is kept for the map and the event `hamburg_mobility_plan_updated` is fired.
@@ -91,6 +94,27 @@ data:
 
 Response: `restricted`, `reason`, `at`.
 
+## Cambio account
+
+Optional. With your Cambio username and password (the login of my.cambio-carsharing.de) the planner knows whether a car is actually free, and an assistant can book it for you.
+
+**What is stored.** `cambio_username`, `cambio_password` and the optional `cambio_pin` are stored in the Home Assistant config entry (`.storage/core.config_entries`), like any integration credential. They are never logged and only sent to `my.cambio-carsharing.de`. Saving the options form tries a real login and shows an error if Cambio rejects it. The PIN is the 4-digit PIN Cambio asks for when you confirm or cancel a booking in its web app; it can only be checked for format, not against Cambio. Tokens live in memory only; after a restart the integration logs in again.
+
+**Planner.** `plan_trip` gets an optional `return_at`. With an account and `return_at`, the `car_share` option is built from Cambio's best proposal for a car of the right class from pickup until `return_at`: requested period first, then the nearest station within 3 km. `option.availability` is `{checked: true, proposal_id, station, class, begin, end}`; if Cambio shifts the time, `notes` says so. If no car is free there is no `car_share` option and a note says why. Without `return_at` or without an account, `availability` is `{checked: false, reason}` and the option is the station's fleet as before.
+
+**Services.**
+
+| Service | What it does | Costs money |
+| --- | --- | --- |
+| `cambio_availability` | `station_id` or `location`, `vehicle_class` (id or name) or `profile`, `begin`, `end`, `max_deviation_minutes`. Returns `proposals` (`id`, `station_id`, `station_name`, `lat`, `lon`, `class_id`, `class_name`, `begin`, `end`, `requested_station`, `requested_class`, `requested_period`, `vehicle`, `range_required`, `message`). | No, books nothing |
+| `cambio_book` | `proposal_id`, `confirm: true`, optional `projected_range` (km, electric cars). Returns `{booked, booking}`. | **Yes** |
+| `cambio_bookings` | Lists your bookings (`id`, `station`, `class`, `vehicle`, `begin`, `end`, `cancelled`). | No |
+| `cambio_cancel` | `booking_id`, `confirm: true`. Cancels the booking, fees can apply. | Possibly |
+
+**Booking confirmation rule.** `cambio_book` and `cambio_cancel` refuse without `confirm: true` and make no request to Cambio. An assistant must call them only after you explicitly agreed to that exact proposal or booking. Both also need the PIN in the options. Without a configured account every `cambio_*` service raises an error that says so.
+
+**Unofficial.** Cambio publishes no API for this. The endpoints and field names were read from Cambio's own web app (my.cambio-carsharing.de, version 1.0.102) and can change without notice. The OAuth client id and secret in the code are the public ones shipped in that web app. Use it only with your own account.
+
 ## Map endpoint
 
 `GET /api/hamburg_mobility/map` (needs a Home Assistant token) returns `cambio`, `getaround`, `stadtrad`, `plan` (with geometry), `errors` and `generated_at`.
@@ -98,9 +122,9 @@ Response: `restricted`, `reason`, `at`.
 ## Known limits
 
 - Transitous has limited HVV real-time data; many times are timetable times (the `realtime` flag says which).
-- Cambio availability is not live; the car count is the fleet of the station.
+- Without a Cambio account, availability is not live; the car count is the fleet of the station.
 - Car-share access legs (walk or bike to the Cambio station) are estimated from the straight-line distance times 1.3, not routed.
-- Seat counts and load sizes of Cambio vehicle classes are assumptions.
+- Seat counts of Cambio vehicle classes come from Cambio's open data descriptions where they state them (M Kombi, M Hochdachkombi, L Transporter L, M Transporter M); the other seat counts and all load sizes are assumptions.
 - The last plan is kept in memory only and is empty after a restart.
 - A trip over a long distance returns many similar options.
 

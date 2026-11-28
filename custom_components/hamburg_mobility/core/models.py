@@ -76,6 +76,7 @@ class Option(_Serializable):
     warnings: list[RuleResult] = field(default_factory=list)
     summary: str = ""
     score: float = 0.0  # lower is better
+    availability: dict[str, Any] | None = None  # car_share only: Cambio availability check
 
 
 @dataclass

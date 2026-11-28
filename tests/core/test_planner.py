@@ -190,3 +190,92 @@ async def test_at_most_three_options_per_strategy(session, api):
     for o in res.options:
         counts[o.strategy] = counts.get(o.strategy, 0) + 1
     assert counts and max(counts.values()) <= 3
+
+
+# --- Cambio availability (account) ---------------------------------------------------------
+
+from hm_core import CambioAccount  # noqa: E402
+from test_cambio_account import REQUEST as CAMBIO_REQUEST, mock_login, proposal, sent_re  # noqa: E402
+
+RETURN = datetime(2026, 12, 5, 17, 30, tzinfo=BERLIN)
+
+
+def _proposals(m, *props):
+    mock_login(m)
+    m.post(CAMBIO_REQUEST, payload={"data": {"bookingProposals": list(props)}})
+
+
+def _at(p, name, lat, lon):
+    p["bookingObject"]["station"].update(displayName=name, geoposition={"latitude": lat, "longitude": lon})
+    return p
+
+
+async def test_car_share_with_account_picks_nearest_free_station_and_sets_availability(session, api):
+    far = _at(proposal("far"), "Far", 53.5900, 9.9900)
+    near = _at(proposal("near", cls="31-514"), "Near", 53.5800, 9.9770)
+    near_late = _at(proposal("late", requested_period=False), "Nearest but shifted", 53.5779, 9.9764)
+    _proposals(api, far, near_late, near)
+    acc = CambioAccount(session, "me@example.com", "pw")
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone",
+                                 return_at=RETURN, cambio=acc)
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    # requested period beats distance; among those the nearer station wins
+    assert car.availability == {
+        "checked": True, "proposal_id": "near", "station": "Near", "class": "M Kombi",
+        "begin": "2026-12-05T08:00:00+01:00", "end": "2026-12-05T18:00:00+01:00"}
+    assert car.legs[1].from_place.name == "Near"
+    assert "Near" in car.legs[1].provider_note
+    (req,) = sent_re(api, "POST", CAMBIO_REQUEST)
+    body = req["json"]["data"]
+    assert body["vehicleClassID"] == "31-514"  # the class picked for the profile (estate carries the bike)
+    assert body["bookingPeriod"]["end"] == "2026-12-05T17:30"
+    assert body["bookingPeriod"]["begin"].startswith("2026-12-05T07:3")  # 07:30 plus the walk
+    assert set(body["centerPosition"]) == {"latitude", "longitude"}
+    assert not any("instead of the requested" in n for n in res.notes)
+    assert len(api.calls) <= 4  # Transitous plan calls; the Cambio check is a separate host
+
+
+async def test_car_share_notes_when_cambio_shifts_the_time(session, api):
+    _proposals(api, _at(proposal("late", requested_period=False), "Shifted", 53.5800, 9.9770))
+    acc = CambioAccount(session, "me@example.com", "pw")
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone",
+                                 return_at=RETURN, cambio=acc)
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    assert car.availability["checked"] and car.availability["proposal_id"] == "late"
+    assert any(n.startswith("car_share: Cambio offers 08:00-18:00 instead of the requested") for n in res.notes)
+
+
+async def test_car_share_dropped_with_note_when_no_proposal(session, api):
+    _proposals(api)
+    acc = CambioAccount(session, "me@example.com", "pw")
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone",
+                                 return_at=RETURN, cambio=acc)
+    assert not [o for o in res.options if o.strategy == "car_share"]
+    assert any("No Cambio car of class M Hochdachkombi is free" in n for n in res.notes)
+
+
+async def test_car_share_without_return_at_is_unchecked_and_asks_for_it(session, api):
+    mock_login(api)
+    acc = CambioAccount(session, "me@example.com", "pw")
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone", cambio=acc)
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    assert car.availability == {"checked": False, "reason": "give return_at to check Cambio availability"}
+    assert not sent_re(api, "POST", CAMBIO_REQUEST)  # no Cambio call at all
+
+
+async def test_car_share_without_account_is_unchecked(session, api):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone",
+                                 return_at=RETURN)
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    assert car.availability == {"checked": False, "reason": "no Cambio account configured"}
+
+
+async def test_cambio_failure_keeps_the_option_unchecked(session, api):
+    mock_login(api)
+    api.post(CAMBIO_REQUEST, status=500, payload={})
+    acc = CambioAccount(session, "me@example.com", "pw")
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone",
+                                 return_at=RETURN, cambio=acc)
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    assert car.availability["checked"] is False and "availability check failed" in car.availability["reason"]
+    assert any("availability check failed" in n for n in res.notes)

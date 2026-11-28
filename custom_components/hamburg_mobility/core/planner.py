@@ -7,7 +7,8 @@ from datetime import datetime, timedelta
 
 import aiohttp
 
-from .cambio import CambioClient, CambioStation, VehicleClass
+from .cambio import CLASS_PROFILES, _UNKNOWN_CLASS, CambioClient, CambioStation, VehicleClass
+from .cambio_account import CambioAccount, CambioError, Proposal
 from .geo import haversine_m
 from .models import TRANSIT_CATEGORIES, PROFILES, Leg, Option, Place, Profile, RuleResult, _Serializable
 from .rules import BERLIN, check_option
@@ -24,6 +25,8 @@ _WALK_MPS, _BIKE_MPS = 1.3, 4.0
 _BIKE_MAX_DIRECT_S = 2 * 3600
 _BIKE_MAX_PREPOST_S = 30 * 60  # server default is 15 min
 _CAR_MAX_DIRECT_S = 4 * 3600  # server default (30 min) drops coast trips
+# Only places the Cambio booking window for arrive_by, where the drive is not routed yet (about 40 km/h).
+_CAR_MPS = 11.0
 _STATION_NOTE = "Cambio is station-based: the car returns to this station"
 
 
@@ -120,10 +123,10 @@ async def _bike_transit(client, o, d, when, arrive_by, profile) -> list[Option]:
     return out
 
 
-def _pick_class(station: CambioStation, profile: Profile) -> tuple[VehicleClass, bool] | None:
+def pick_class(classes: list[VehicleClass], profile: Profile) -> tuple[VehicleClass, bool] | None:
     """Return (class, carry_bike). A bike that does not fit stays locked at the station:
     Cambio cars return to their station, so the bike is there on the way back."""
-    ok = [c for c in station.classes if c.seats >= profile.party_size]
+    ok = [c for c in classes if c.seats >= profile.party_size]
     if not ok:
         return None
     if profile.bike == "cargo_bike":
@@ -133,6 +136,15 @@ def _pick_class(station: CambioStation, profile: Profile) -> tuple[VehicleClass,
     else:
         return ok[0], False
     return (fits[0], True) if fits else (ok[0], False)
+
+
+def _pick_class(station: CambioStation, profile: Profile) -> tuple[VehicleClass, bool] | None:
+    return pick_class(station.classes, profile)
+
+
+def _carries_bike(profile: Profile, class_name: str | None) -> bool:
+    p = CLASS_PROFILES.get(class_name or "", _UNKNOWN_CLASS)
+    return p.cargo_bike if profile.bike == "cargo_bike" else p.bike if profile.bike == "bike" else False
 
 
 def _estimate_leg(a: Place, b: Place, start: datetime, profile: Profile, bike: bool) -> Leg:
@@ -147,7 +159,49 @@ def _estimate_leg(a: Place, b: Place, start: datetime, profile: Profile, bike: b
     )
 
 
-async def _car_share(client, cambio, o, d, when, arrive_by, profile) -> tuple[list[Option], str | None]:
+def _hhmm(dt: datetime) -> str:
+    return dt.astimezone(BERLIN).strftime("%H:%M")
+
+
+async def _availability(account: CambioAccount, o: Place, d: Place, when: datetime, arrive_by: bool,
+                        profile: Profile, st: CambioStation, cls: VehicleClass, return_at: datetime,
+                        ) -> tuple[Proposal | None, dict, str | None]:
+    """Ask Cambio for a car of class `cls` around the origin from pickup until `return_at`."""
+    use_bike = profile.bike in ("bike", "cargo_bike")
+    if arrive_by:
+        pickup = when - timedelta(seconds=haversine_m(o.lat, o.lon, d.lat, d.lon) * _DETOUR / _CAR_MPS)
+    else:
+        pickup = when + timedelta(seconds=_estimate_leg(o, Place(st.name, st.lat, st.lon), when, profile,
+                                                        use_bike).duration_s)
+    if cls.id is None:
+        return None, {"checked": False, "reason": "Cambio class id unknown"}, None
+    if return_at <= pickup:
+        return None, {"checked": False, "reason": "return_at is not after the car pickup"}, \
+            "return_at is not after the car pickup time, availability not checked"
+    try:
+        proposals = await account.check_availability(cls.id, pickup, return_at, center=(o.lat, o.lon))
+    except CambioError as err:  # keep the static option, but say it is unchecked
+        reason = f"Cambio availability check failed: {err}"
+        return None, {"checked": False, "reason": reason}, reason
+    near = [(haversine_m(o.lat, o.lon, p.lat, p.lon), p) for p in proposals
+            if p.lat is not None and p.lon is not None and (p.requested_class or p.class_id == cls.id)]
+    near = [(m, p) for m, p in near if m <= CAR_RADIUS_M]
+    if not near:
+        return None, {"checked": True, "available": False}, (
+            f"No Cambio car of class {cls.name} is free within {CAR_RADIUS_M / 1000:.0f} km "
+            f"between {_hhmm(pickup)} and {_hhmm(return_at)}.")
+    _, best = min(near, key=lambda x: (not x[1].requested_period, x[0], x[1].begin))
+    avail = {"checked": True, "proposal_id": best.id, "station": best.station_name,
+             "class": best.class_name, "begin": best.begin.isoformat(), "end": best.end.isoformat()}
+    note = None
+    if not best.requested_period:
+        note = (f"Cambio offers {_hhmm(best.begin)}-{_hhmm(best.end)} instead of the requested "
+                f"{_hhmm(pickup)}-{_hhmm(return_at)}.")
+    return best, avail, note
+
+
+async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
+                     return_at) -> tuple[list[Option], str | None]:
     near = await cambio.nearby(o.lat, o.lon, CAR_RADIUS_M)
     by_id = {s.id: s for s in await cambio.stations()}
     chosen = None
@@ -164,8 +218,20 @@ async def _car_share(client, cambio, o, d, when, arrive_by, profile) -> tuple[li
             "Seat counts and load sizes per class are assumptions, see cambio.CLASS_PROFILES."
         )
     st, cls, carry = chosen
-    station = Place(st.name, st.lat, st.lon)
+    station, cls_name = Place(st.name, st.lat, st.lon), cls.name
     use_bike = profile.bike in ("bike", "cargo_bike")
+    availability: dict = {"checked": False, "reason": "no Cambio account configured"}
+    note = None
+    if account is not None and return_at is None:
+        availability = {"checked": False, "reason": "give return_at to check Cambio availability"}
+    elif account is not None:
+        best, availability, note = await _availability(account, o, d, when, arrive_by, profile, st, cls,
+                                                       return_at)
+        if availability.get("checked") and not best:
+            return [], note  # checked, and no car is free
+        if best:
+            station = Place(best.station_name or st.name, best.lat, best.lon)
+            cls_name, carry = best.class_name or cls.name, _carries_bike(profile, best.class_name)
     walk_s = _estimate_leg(o, station, when, profile, use_bike).duration_s
     t = when if arrive_by else when + timedelta(seconds=walk_s)
     res = await client.plan(station, d, t, arrive_by, transit=False, direct_modes="CAR",
@@ -177,7 +243,7 @@ async def _car_share(client, cambio, o, d, when, arrive_by, profile) -> tuple[li
     car_start = when - timedelta(seconds=car.duration_s) if arrive_by else when + timedelta(seconds=walk_s)
     car.start, car.end = car_start, car_start + timedelta(seconds=car.duration_s)
     car.from_place = station
-    car.provider_note = f"{_STATION_NOTE} ({st.name}, class {cls.name})"
+    car.provider_note = f"{_STATION_NOTE} ({station.name}, class {cls_name})"
     if use_bike and carry:
         car.carries_bike, car.bike_kind = True, profile.bike
     elif use_bike:
@@ -186,18 +252,22 @@ async def _car_share(client, cambio, o, d, when, arrive_by, profile) -> tuple[li
     access = _estimate_leg(o, station, car.start - timedelta(seconds=walk_s), profile, use_bike)
     legs = [access, car]
     opt = _make_option("car_share", legs, profile)
+    opt.availability = availability
     if use_bike and not carry:
         opt.summary = opt.summary.rstrip(".") + ", bike stays at the station."
-    return [opt], None
+    return [opt], note
 
 
 async def plan_trip_result(
     session: aiohttp.ClientSession, origin: str | Place | tuple[float, float],
     destination: str | Place | tuple[float, float], when: datetime, arrive_by: bool = False,
     profile: Profile | str = "alone", contact: str | None = None,
+    return_at: datetime | None = None, cambio: CambioAccount | None = None,
 ) -> TripResult:
     profile = PROFILES[profile] if isinstance(profile, str) else profile
     when = when.replace(tzinfo=BERLIN) if when.tzinfo is None else when
+    if return_at is not None and return_at.tzinfo is None:
+        return_at = return_at.replace(tzinfo=BERLIN)
     client = TransitousClient(session, contact)
     o, d = await asyncio.gather(_resolve(client, origin), _resolve(client, destination))
 
@@ -209,7 +279,8 @@ async def plan_trip_result(
         tasks["bike_transit"] = _bike_transit(client, o, d, when, arrive_by, profile)
     trip_m = haversine_m(o.lat, o.lon, d.lat, d.lon)
     if trip_m >= CAR_MIN_TRIP_M:
-        tasks["car_share"] = _car_share(client, CambioClient(session, contact), o, d, when, arrive_by, profile)
+        tasks["car_share"] = _car_share(client, CambioClient(session, contact), cambio, o, d, when,
+                                        arrive_by, profile, return_at)
 
     results = await asyncio.gather(*tasks.values(), return_exceptions=True)
     options: list[Option] = []
@@ -251,5 +322,6 @@ async def plan_trip_result(
 
 
 async def plan_trip(session, origin, destination, when, arrive_by=False, profile="alone",
-                    contact=None) -> list[Option]:
-    return (await plan_trip_result(session, origin, destination, when, arrive_by, profile, contact)).options
+                    contact=None, return_at=None, cambio=None) -> list[Option]:
+    return (await plan_trip_result(session, origin, destination, when, arrive_by, profile, contact,
+                                   return_at, cambio)).options
