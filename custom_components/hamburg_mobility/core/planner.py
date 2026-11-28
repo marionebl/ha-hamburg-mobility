@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -11,10 +12,13 @@ import aiohttp
 from .cambio import CLASS_PROFILES, _UNKNOWN_CLASS, CambioClient, CambioStation, VehicleClass
 from .cambio_account import CambioAccount, CambioError, Proposal
 from .geo import haversine_m
+from .google import GoogleClient, GoogleError
 from .models import TRANSIT_CATEGORIES, PROFILES, Leg, Option, Place, Profile, RuleResult, _Serializable
 from .rules import BERLIN, check_option
 from .transitous import TransitousClient, TransitousError
 
+_LOGGER = logging.getLogger(__name__)
+_GOOGLE_NOTE = "Google Routes, with traffic"
 CAR_RADIUS_M = 3000
 # Below this straight-line distance, booking, unlocking and parking cost more than the drive saves.
 CAR_MIN_TRIP_M = 5000
@@ -41,11 +45,18 @@ class TripResult(_Serializable):
     notes: list[str] = field(default_factory=list)  # why a strategy gave nothing, errors
 
 
-async def _resolve(client: TransitousClient, place: str | Place | tuple[float, float]) -> Place:
+async def _resolve(client: TransitousClient, place: str | Place | tuple[float, float],
+                   google: GoogleClient | None = None) -> Place:
     if isinstance(place, Place):
         return place
     if isinstance(place, tuple):
         return Place(f"{place[0]:.5f},{place[1]:.5f}", place[0], place[1])
+    if google:  # finds businesses and farms the Transitous geocoder misses
+        try:
+            if hit := await google.search_place(place):
+                return hit
+        except GoogleError as err:
+            _LOGGER.warning("Google Places failed, using the Transitous geocoder: %s", err)
     found = await client.geocode(place)
     if not found:
         raise ValueError(f"No place found for {place!r}")
@@ -178,6 +189,28 @@ def _estimate_car_leg(a: Place, b: Place, start: datetime) -> Leg:
     )
 
 
+async def _google_car_leg(google: GoogleClient | None, a: Place, b: Place, depart: datetime) -> Leg | None:
+    """A traffic-aware drive from Google, or None (no key, no route, error) so the caller falls back."""
+    if google is None:
+        return None
+    try:
+        route = await google.drive(a, b, depart)
+    except GoogleError as err:
+        _LOGGER.warning("Google Routes failed, using the fallback: %s", err)
+        return None
+    if route is None:
+        return None
+    return Leg(
+        mode="CAR", category="car", start=depart, end=depart + timedelta(seconds=route.duration_s),
+        duration_s=route.duration_s, distance_m=route.distance_m, from_place=a, to_place=b,
+        geometry=route.geometry, provider_note=_GOOGLE_NOTE)
+
+
+def _shift(leg: Leg, start: datetime) -> Leg:
+    leg.start, leg.end = start, start + timedelta(seconds=leg.duration_s)
+    return leg
+
+
 def _hhmm(dt: datetime) -> str:
     return dt.astimezone(BERLIN).strftime("%H:%M")
 
@@ -220,7 +253,7 @@ async def _availability(account: CambioAccount, o: Place, d: Place, when: dateti
 
 
 async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
-                     return_at) -> tuple[list[Option], str | None]:
+                     return_at, google=None) -> tuple[list[Option], str | None]:
     near = await cambio.nearby(o.lat, o.lon, CAR_RADIUS_M)
     by_id = {s.id: s for s in await cambio.stations()}
     chosen = None
@@ -260,14 +293,27 @@ async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
     # The pickup variant drives from home, so plan the car from the origin (the station is always within
     # CAR_RADIUS_M); seat_by_bike reuses that route. One CAR call either way keeps the trip at 4 calls.
     plan_from = o if "pickup" in variants else station
-    home_s = int(_estimate_car_leg(station, o, when).duration_s) if "pickup" in variants else 0
+    # Google: at most 2 Routes calls (station -> home, start -> destination) and no Transitous CAR call.
+    # Without Google the drive home is estimated and Transitous routes the main car leg.
+    home_route = None
+    if "pickup" in variants:
+        est_home = _estimate_car_leg(station, o, when)
+        home_route = await _google_car_leg(google, station, o, when - timedelta(seconds=est_home.duration_s + walk_s)
+                                           if arrive_by else when + timedelta(seconds=walk_s))
+    home_s = int((home_route or _estimate_car_leg(station, o, when)).duration_s) if "pickup" in variants else 0
     lead_s = walk_s + (home_s + _HOME_STOP_S if "pickup" in variants else 0)
     t = when if arrive_by else when + timedelta(seconds=lead_s)
-    res = await client.plan(plan_from, d, t, arrive_by, transit=False, direct_modes="CAR",
-                            max_direct_s=_CAR_MAX_DIRECT_S)
-    if not res.direct:
-        return [], "No car route from the Cambio station to the destination."
-    route = res.direct[0][0]
+    route = None
+    if google:
+        # arrivalTime is not available for DRIVE: depart one estimated drive before the arrival.
+        est_s = haversine_m(plan_from.lat, plan_from.lon, d.lat, d.lon) * _DETOUR / _CAR_MPS
+        route = await _google_car_leg(google, plan_from, d, t - timedelta(seconds=est_s) if arrive_by else t)
+    if route is None:
+        res = await client.plan(plan_from, d, t, arrive_by, transit=False, direct_modes="CAR",
+                                max_direct_s=_CAR_MAX_DIRECT_S)
+        if not res.direct:
+            return [], "No car route from the Cambio station to the destination."
+        route = res.direct[0][0]
     options = []
     for variant in variants:
         car = copy.deepcopy(route)
@@ -278,6 +324,8 @@ async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
         car.start, car.end = car_start, car_start + timedelta(seconds=car.duration_s)
         car.from_place = o if pickup else station
         car.provider_note = f"{_STATION_NOTE} ({station.name}, class {cls_name})"
+        if route.provider_note == _GOOGLE_NOTE:
+            car.provider_note += f". {_GOOGLE_NOTE}"
         if use_bike and carry:
             car.carries_bike, car.bike_kind = True, profile.bike
         elif use_bike:
@@ -292,7 +340,8 @@ async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
         if pickup:
             access = _estimate_leg(o, station, car.start - timedelta(seconds=walk_s + home_s + _HOME_STOP_S),
                                    profile, use_bike and profile.bike != "stadtrad")
-            home = _estimate_car_leg(station, o, access.end)
+            home = (_shift(copy.deepcopy(home_route), access.end) if home_route
+                    else _estimate_car_leg(station, o, access.end))
             home.provider_note += f". {_STATION_NOTE}. One adult only; the family and the own child seat wait at home"
             car.provider_note += f". {_HOME_STOP_S // 60} min stop at home to load the family and the child seat"
             legs = [access, home, car]
@@ -323,13 +372,15 @@ async def plan_trip_result(
     destination: str | Place | tuple[float, float], when: datetime, arrive_by: bool = False,
     profile: Profile | str = "alone", contact: str | None = None,
     return_at: datetime | None = None, cambio: CambioAccount | None = None,
+    google_key: str | None = None,
 ) -> TripResult:
     profile = PROFILES[profile] if isinstance(profile, str) else profile
     when = when.replace(tzinfo=BERLIN) if when.tzinfo is None else when
     if return_at is not None and return_at.tzinfo is None:
         return_at = return_at.replace(tzinfo=BERLIN)
     client = TransitousClient(session, contact)
-    o, d = await asyncio.gather(_resolve(client, origin), _resolve(client, destination))
+    google = GoogleClient(session, google_key) if google_key else None
+    o, d = await asyncio.gather(_resolve(client, origin, google), _resolve(client, destination, google))
 
     has_bike = profile.bike != "none"
     tasks: dict[str, object] = {"transit": _transit(client, o, d, when, arrive_by, profile)}
@@ -340,7 +391,7 @@ async def plan_trip_result(
     trip_m = haversine_m(o.lat, o.lon, d.lat, d.lon)
     if trip_m >= CAR_MIN_TRIP_M:
         tasks["car_share"] = _car_share(client, CambioClient(session, contact), cambio, o, d, when,
-                                        arrive_by, profile, return_at)
+                                        arrive_by, profile, return_at, google)
 
     results = await asyncio.gather(*tasks.values(), return_exceptions=True)
     options: list[Option] = []
@@ -382,6 +433,6 @@ async def plan_trip_result(
 
 
 async def plan_trip(session, origin, destination, when, arrive_by=False, profile="alone",
-                    contact=None, return_at=None, cambio=None) -> list[Option]:
+                    contact=None, return_at=None, cambio=None, google_key=None) -> list[Option]:
     return (await plan_trip_result(session, origin, destination, when, arrive_by, profile, contact,
-                                   return_at, cambio)).options
+                                   return_at, cambio, google_key)).options

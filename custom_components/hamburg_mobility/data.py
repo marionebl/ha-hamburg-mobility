@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.location import has_location
 
 from .const import (
-    CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_STADTRAD_API_KEY,
+    CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_GOOGLE_SERVER_API_KEY, CONF_STADTRAD_API_KEY,
     CONF_STADTRAD_CLIENT_ID, CONF_STOPS,
 )
 from .coordinator import DeparturesCoordinator, SourceCoordinator
@@ -28,6 +28,7 @@ class HmData:
     stadtrad: SourceCoordinator | None
     departures: list[DeparturesCoordinator] = field(default_factory=list)
     cambio_account: CambioAccount | None = None  # only when username and password are set
+    air_quality: SourceCoordinator | None = None  # only with the Google server key
     last_plan: dict[str, Any] | None = None  # full result incl. geometry, for the map
     feedback: FeedbackStore | None = None
 
@@ -73,6 +74,10 @@ def resolve_place(hass: HomeAssistant, value: str | None) -> str | tuple[float, 
 
 def entry_contact(entry: ConfigEntry) -> str | None:
     return settings(entry).get(CONF_CONTACT) or None
+
+
+def google_server_key(entry: ConfigEntry) -> str | None:
+    return (settings(entry).get(CONF_GOOGLE_SERVER_API_KEY) or "").strip() or None
 
 
 def build_cambio_account(session, entry: ConfigEntry) -> CambioAccount | None:

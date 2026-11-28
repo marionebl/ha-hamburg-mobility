@@ -1,0 +1,70 @@
+{
+  "dateTime": "2026-11-28T10:00:00Z",
+  "regionCode": "de",
+  "indexes": [
+    {
+      "code": "uaqi",
+      "displayName": "Universal AQI",
+      "aqi": 78,
+      "aqiDisplay": "78",
+      "color": {
+        "red": 0.55,
+        "green": 0.8,
+        "blue": 0.2
+      },
+      "category": "Good air quality",
+      "dominantPollutant": "pm25"
+    },
+    {
+      "code": "deu_uba",
+      "displayName": "UBA",
+      "aqi": 2,
+      "aqiDisplay": "2",
+      "color": {
+        "red": 0.5,
+        "green": 0.9,
+        "blue": 0.6
+      },
+      "category": "Good air quality",
+      "dominantPollutant": "pm10"
+    }
+  ],
+  "pollutants": [
+    {
+      "code": "no2",
+      "displayName": "NO2",
+      "fullName": "Nitrogen dioxide",
+      "concentration": {
+        "value": 12.3,
+        "units": "PARTS_PER_BILLION"
+      }
+    },
+    {
+      "code": "o3",
+      "displayName": "O3",
+      "fullName": "Ozone",
+      "concentration": {
+        "value": 21.0,
+        "units": "PARTS_PER_BILLION"
+      }
+    },
+    {
+      "code": "pm10",
+      "displayName": "PM10",
+      "fullName": "Inhalable particulate matter (<10µm)",
+      "concentration": {
+        "value": 14.2,
+        "units": "MICROGRAMS_PER_CUBIC_METER"
+      }
+    },
+    {
+      "code": "pm25",
+      "displayName": "PM2.5",
+      "fullName": "Fine particulate matter (<2.5µm)",
+      "concentration": {
+        "value": 8.1,
+        "units": "MICROGRAMS_PER_CUBIC_METER"
+      }
+    }
+  ]
+}

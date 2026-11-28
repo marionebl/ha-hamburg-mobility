@@ -13,14 +13,14 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
-    CAMBIO_INTERVAL, CAMBIO_RETRY, DEPARTURES_INTERVAL, DOMAIN, GETAROUND_INTERVAL, PANEL_PATH,
+    AIR_QUALITY_INTERVAL, CAMBIO_INTERVAL, CAMBIO_RETRY, DEPARTURES_INTERVAL, DOMAIN, GETAROUND_INTERVAL, PANEL_PATH,
     STADTRAD_INTERVAL, STATIC_URL,
 )
 from .coordinator import DeparturesCoordinator, SourceCoordinator
-from .core import GETAROUND_HAMBURG, STADTRAD_HAMBURG, CambioClient, GbfsClient, TransitousClient
+from .core import GETAROUND_HAMBURG, STADTRAD_HAMBURG, CambioClient, GbfsClient, GoogleClient, TransitousClient
 from .data import (
-    HmConfigEntry, HmData, build_cambio_account, entry_contact, parse_stops, resolve_stop, settings,
-    stadtrad_headers,
+    HmConfigEntry, HmData, build_cambio_account, entry_contact, google_server_key, home_location, parse_stops,
+    resolve_stop, settings, stadtrad_headers,
 )
 from .feedback import FeedbackStore
 from .http import HamburgMobilityFeedbackView, HamburgMobilityMapView
@@ -74,16 +74,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: HmConfigEntry) -> bool:
     c_getaround = SourceCoordinator(hass, entry, "getaround", GETAROUND_INTERVAL, getaround, [])
     c_stadtrad = (SourceCoordinator(hass, entry, "stadtrad", STADTRAD_INTERVAL, stadtrad,
                                     {"stations": [], "vehicles": []}) if headers else None)
+    google_key = google_server_key(entry)
+
+    async def air_quality():
+        return await GoogleClient(session, google_key).air_quality(*home_location(hass))
+
+    c_air = (SourceCoordinator(hass, entry, "air_quality", AIR_QUALITY_INTERVAL, air_quality, None)
+             if google_key else None)
     client = TransitousClient(session, contact)
     deps = [DeparturesCoordinator(hass, entry, client, stop, resolve_stop, DEPARTURES_INTERVAL)
             for stop in parse_stops(cfg.get("stops"))]
     feedback = FeedbackStore(hass)
     await feedback.async_load()
     entry.runtime_data = HmData(c_cambio, c_getaround, c_stadtrad, deps,
-                                cambio_account=build_cambio_account(session, entry), feedback=feedback)
+                                cambio_account=build_cambio_account(session, entry), feedback=feedback,
+                                air_quality=c_air)
 
     # async_refresh (not async_config_entry_first_refresh): a dead source must not block setup.
-    for coordinator in (c_cambio, c_getaround, c_stadtrad, *deps):
+    for coordinator in (c_cambio, c_getaround, c_stadtrad, c_air, *deps):
         if coordinator is not None:
             await coordinator.async_refresh()
 

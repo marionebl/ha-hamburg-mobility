@@ -13,7 +13,7 @@ from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, Tex
 
 from .const import (
     CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_GOOGLE_MAPS_API_KEY,
-    CONF_STADTRAD_API_KEY, CONF_STADTRAD_CLIENT_ID, CONF_STOPS, DOMAIN,
+    CONF_GOOGLE_SERVER_API_KEY, CONF_STADTRAD_API_KEY, CONF_STADTRAD_CLIENT_ID, CONF_STOPS, DOMAIN,
 )
 from .core import CambioAccount, CambioAuthError, CambioError
 
@@ -28,10 +28,11 @@ SCHEMA = vol.Schema({
     vol.Optional(CONF_CAMBIO_PASSWORD): _SECRET,
     vol.Optional(CONF_CAMBIO_PIN): _SECRET,
     vol.Optional(CONF_GOOGLE_MAPS_API_KEY): _SECRET,
+    vol.Optional(CONF_GOOGLE_SERVER_API_KEY): _SECRET,
 })
 _LOGGER = logging.getLogger(__name__)
 _CAMBIO_KEYS = (CONF_CAMBIO_USERNAME, CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN)
-_CLEARABLE = (*_CAMBIO_KEYS, CONF_GOOGLE_MAPS_API_KEY)
+_CLEARABLE = (*_CAMBIO_KEYS, CONF_GOOGLE_MAPS_API_KEY, CONF_GOOGLE_SERVER_API_KEY)
 
 
 async def _validate(hass: HomeAssistant, data: dict[str, Any]) -> tuple[dict[str, str], str]:

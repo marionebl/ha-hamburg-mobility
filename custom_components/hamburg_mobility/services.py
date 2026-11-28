@@ -19,7 +19,7 @@ from .core import (
 )
 from .core.geo import haversine_m
 from .core.rules import BERLIN
-from .data import HmData, entry_contact, resolve_place, resolve_stop, settings
+from .data import HmData, entry_contact, google_server_key, resolve_place, resolve_stop, settings
 
 _NETWORK_ERRORS = (TransitousError, aiohttp.ClientError, TimeoutError)
 
@@ -105,7 +105,8 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
     try:
         result = await plan_trip_result(
             async_get_clientsession(hass), _place(hass, p.get("origin")), _place(hass, p["destination"]),
-            when, p["arrive_by"], p["profile"], entry_contact(entry), return_at, d.cambio_account)
+            when, p["arrive_by"], p["profile"], entry_contact(entry), return_at, d.cambio_account,
+            google_server_key(entry))
     except ValueError as err:  # place not found
         raise ServiceValidationError(str(err)) from err
     except _NETWORK_ERRORS as err:

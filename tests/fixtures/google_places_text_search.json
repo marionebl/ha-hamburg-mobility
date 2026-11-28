@@ -1,0 +1,15 @@
+{
+  "places": [
+    {
+      "formattedAddress": "Hasselbrook 6, 22559 Hamburg, Deutschland",
+      "location": {
+        "latitude": 53.5611,
+        "longitude": 9.7905
+      },
+      "displayName": {
+        "text": "Forty's Farm",
+        "languageCode": "de"
+      }
+    }
+  ]
+}

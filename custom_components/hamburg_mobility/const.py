@@ -11,6 +11,7 @@ CONF_CAMBIO_USERNAME = "cambio_username"
 CONF_CAMBIO_PASSWORD = "cambio_password"
 CONF_CAMBIO_PIN = "cambio_pin"
 CONF_GOOGLE_MAPS_API_KEY = "google_maps_api_key"
+CONF_GOOGLE_SERVER_API_KEY = "google_server_api_key"
 
 PANEL_PATH = "hamburg-mobility"
 STATIC_URL = "/hamburg_mobility_static"
@@ -21,5 +22,6 @@ CAMBIO_RETRY = timedelta(hours=1)  # only while there is no data at all
 GETAROUND_INTERVAL = timedelta(minutes=10)
 STADTRAD_INTERVAL = timedelta(minutes=2)
 DEPARTURES_INTERVAL = timedelta(minutes=2)  # Transitous asks for low load
+AIR_QUALITY_INTERVAL = timedelta(minutes=30)  # about 1,440 Air Quality requests a month
 
 KINDS = ("cambio", "getaround", "stadtrad")

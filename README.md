@@ -148,6 +148,20 @@ Cost: each panel load is one "Dynamic Maps" map load; Google includes 10,000 per
 
 **Referrer.** The panel loads the Google script with `referrerPolicy="strict-origin-when-cross-origin"` because Home Assistant's frontend strips the Referer by default and the referrer restriction needs it. Google's own follow-up requests are made by Google's loader and follow the page's policy; if Google rejects them, the panel falls back to OpenStreetMap and shows a notice (Google calls `gm_authFailure`). If you see that notice with a correct key, check the restriction first, then see this as a possible limit of the Home Assistant referrer policy.
 
+## Google server key
+
+Optional, separate from the browser key above. One server-side key (`google_server_api_key` in the options) switches on three things; without it nothing changes and no Google request is made.
+
+| Feature | API | What it does | Requests |
+| --- | --- | --- | --- |
+| Place search | Places API (New), Text Search | `plan_trip` resolves free-text origins and destinations (shops, farms, beaches) biased to Hamburg (50 km). Departure stops stay on Transitous. Results are cached 24 h; errors or no hit fall back to the Transitous geocoder. | at most 2 per trip, only for free text (not for `lat,lon` or entities) |
+| Car legs | Routes API, Compute Routes (DRIVE, `TRAFFIC_AWARE`) | The car leg of `car_share` options uses Google's traffic-aware duration, distance and polyline at the leg's departure time. The pickup variant's station-to-home leg is routed too instead of estimated. When Google answers, the Transitous CAR call is skipped. Errors fall back to Transitous (main leg) or the estimate (home leg). | 1 per trip, 2 with the family `pickup` variant (never more than 3) |
+| Outdoor air quality | Air Quality API, Current Conditions | Sensor `sensor.hamburg_mobility_outdoor_air_quality` at `zone.home`: state is the Universal AQI; attributes `category`, `dominant_pollutant`, `local_index` (German UBA index when Google offers it), `pollutants`, `time`, `error`. A failed poll keeps the last value. | every 30 min, about 1,440 a month |
+
+Setup: in the Google Cloud console enable **Places API (New)**, **Routes API** and **Air Quality API**, create an API key and restrict it by **API** to exactly those three. Do not use a referrer restriction (requests come from your Home Assistant server). Paste it into Configure, **Google server API key**. The key is stored in the config entry, sent only to `places.googleapis.com`, `routes.googleapis.com` and `airquality.googleapis.com` in a header, never logged and never part of the map endpoint.
+
+Cost, as far as I know it (check the SKU pages before relying on this): Text Search with the `displayName` and `location` fields is the **Text Search Pro** SKU, Compute Routes with `TRAFFIC_AWARE` is **Compute Routes Pro**, and the free monthly caps are 10,000 (Essentials) and 5,000 (Pro) per SKU. Air Quality Current Conditions has its own SKU and cap. Polling alone is about 1,440 requests a month; normal trip planning is a few dozen. Set a budget alert in the Cloud console anyway.
+
 ## Map endpoint
 
 `GET /api/hamburg_mobility/map` (needs a Home Assistant token) returns `cambio`, `getaround`, `stadtrad`, `plan` (with geometry), `errors`, `map_provider` (`google` or `osm`), `google_maps_api_key` (only with provider `google`) and `generated_at`.
@@ -156,7 +170,7 @@ Cost: each panel load is one "Dynamic Maps" map load; Google includes 10,000 per
 
 - Transitous has limited HVV real-time data; many times are timetable times (the `realtime` flag says which).
 - Without a Cambio account, availability is not live; the car count is the fleet of the station.
-- Car-share access legs (walk or bike to the Cambio station) are estimated from the straight-line distance times 1.3, not routed.
+- Car-share access legs (walk or bike to the Cambio station) are estimated from the straight-line distance times 1.3, not routed. The drive legs are routed by Transitous, or by Google with a server key (arrive-by trips depart one estimated drive earlier, because Routes has no arrival time for driving).
 - Seat counts of Cambio vehicle classes come from Cambio's open data descriptions where they state them (M Kombi, M Hochdachkombi, L Transporter L, M Transporter M); the other seat counts and all load sizes are assumptions.
 - The last plan is kept in memory only and is empty after a restart.
 - A trip over a long distance returns many similar options.
