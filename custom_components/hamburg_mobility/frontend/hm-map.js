@@ -23,7 +23,7 @@
   .hm .badge.w { background: #ef8f00; }
   .hm button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 8px; font: inherit; cursor: pointer;
                border: 1px solid rgba(128,128,128,.6); background: transparent; color: inherit; }
-  .hm button.primary { background: var(--c); border-color: var(--c); color: #fff; }
+  .hm button.primary { background: var(--c, #1e88e5); border-color: var(--c, #1e88e5); color: #fff; }
   .hm button:disabled { opacity: .5; cursor: default; }
   .hm textarea { box-sizing: border-box; width: 100%; min-height: 80px; margin: 6px 0; padding: 8px; font-size: 16px; line-height: 1.4; font-family: inherit;
                  color: inherit; background: var(--card-background-color, #fff); border: 1px solid rgba(128,128,128,.6); border-radius: 8px; }
@@ -31,7 +31,23 @@
   .hm .fb-err { color: #c62828; font-size: 12px; margin-top: 4px; }
   .hm .fb { margin-top: 6px; padding: 4px 8px; border-left: 3px solid #c62828; font-size: 13px; background: rgba(128,128,128,.12); }
   .hm .fb.like { border-left-color: #2e7d32; }
+  .hm form.trip { margin-bottom: 12px; }
+  .hm details.trip > summary { display: none; min-height: 44px; align-items: center; cursor: pointer; font-weight: 600; }
+  .hm .trip label { display: block; margin-bottom: 8px; font-size: 12px; opacity: .85; }
+  .hm .trip input, .hm .trip select { box-sizing: border-box; width: 100%; min-height: 44px; margin-top: 2px; padding: 0 8px; font: inherit;
+        font-size: 16px; color: inherit; background: var(--card-background-color, #fff); border: 1px solid rgba(128,128,128,.6); border-radius: 8px; }
+  .hm .trip .row { display: flex; gap: 8px; align-items: flex-end; }
+  .hm .trip .row > label { flex: 1; min-width: 0; }
+  .hm .trip .seg { display: flex; margin-bottom: 8px; }
+  .hm .trip .seg button { flex: 1; border-radius: 0; }
+  .hm .trip .seg button:first-child { border-radius: 8px 0 0 8px; }
+  .hm .trip .seg button:last-child { border-radius: 0 8px 8px 0; }
+  .hm .trip .seg button.on { background: var(--c, #1e88e5); border-color: var(--c, #1e88e5); color: #fff; }
+  .hm .trip .hint { font-size: 11px; opacity: .7; }
+  .hm .trip-err { color: #c62828; font-size: 13px; margin-top: 6px; }
+  .hm .trip-notes { font-size: 12px; opacity: .75; margin-top: 6px; }
   @media (max-width: 800px) {
+    .hm details.trip > summary { display: flex; }
     .hm { grid-template-columns: 1fr; grid-template-rows: 60vh auto; height: auto; }
     .hm .map { height: 60vh; min-height: 280px; }
     .hm .side { border-left: 0; border-top: 1px solid rgba(128,128,128,.3); overflow: visible; }
@@ -180,12 +196,94 @@
     };
   }
 
+  const PROFILES = [["alone", "Alone with bike"], ["adult_child", "Adult + child (booster)"], ["adult_two_children", "Adult + 2 children"],
+    ["two_adults", "Two adults"], ["family", "Family with cargo bike"]];
+  const FORM_KEY = "hamburg_mobility.trip_form";
+  const pad = (n) => String(n).padStart(2, "0");
+  // datetime-local value, in the browser's local time.
+  const localInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const nextFive = () => localInput(new Date(Math.ceil(Date.now() / 300000) * 300000));
+  // The service reads naive times as Europe/Berlin.
+  const serviceTime = (v) => `${v.replace("T", " ")}:00`;
+
+  function loadSaved() {
+    try { return JSON.parse(localStorage.getItem(FORM_KEY)) || {}; } catch (e) { return {}; } // storage may be blocked
+  }
+
+  // Trip form: persistent (the option list is redrawn, the form is not). planTrip(service_data) returns the service response.
+  function tripForm(planTrip) {
+    const saved = loadSaved();
+    const from = h("input", { type: "text", name: "origin", placeholder: "Home", value: saved.origin || "", autocomplete: "off" });
+    const to = h("input", { type: "text", name: "destination", required: true, value: saved.destination || "", autocomplete: "off" });
+    const when = h("input", { type: "datetime-local", name: "when", required: true,
+      value: saved.when && saved.when >= nextFive() ? saved.when : nextFive() });
+    const party = h("select", { name: "profile" }, PROFILES.map(([id, label]) => h("option", { value: id, textContent: label })));
+    party.value = PROFILES.some(([id]) => id === saved.profile) ? saved.profile : "alone";
+    const returnAt = h("input", { type: "datetime-local", name: "return_at", value: saved.return_at || "" });
+    let arriveBy = !!saved.arrive_by;
+    const depart = h("button", { type: "button", textContent: "Depart" });
+    const arrive = h("button", { type: "button", textContent: "Arrive by" });
+    const syncSeg = () => { depart.classList.toggle("on", !arriveBy); arrive.classList.toggle("on", arriveBy); };
+    depart.addEventListener("click", () => { arriveBy = false; syncSeg(); save(); });
+    arrive.addEventListener("click", () => { arriveBy = true; syncSeg(); save(); });
+    syncSeg();
+    const go = h("button", { type: "submit", class: "primary", textContent: "Plan", style: "width:100%" });
+    const err = h("div", { class: "trip-err", role: "alert" });
+    const notes = h("div", { class: "trip-notes" });
+    const lab = (text, input, hint) => h("label", {}, text, input, hint ? h("div", { class: "hint" }, hint) : null);
+
+    function save() {
+      try {
+        localStorage.setItem(FORM_KEY, JSON.stringify({ origin: from.value, destination: to.value, when: when.value,
+          arrive_by: arriveBy, profile: party.value, return_at: returnAt.value }));
+      } catch (e) { /* storage may be blocked */ }
+    }
+
+    const form = h("form", { class: "trip" },
+      h("div", { class: "row" }, lab("From", from), lab("To", to)),
+      h("div", { class: "seg" }, depart, arrive),
+      lab("Date and time", when), lab("Travel party", party),
+      lab("Return at (optional)", returnAt, "For Cambio availability"), go, err, notes);
+    form.addEventListener("input", save);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!to.value.trim()) return;
+      save();
+      const data = { destination: to.value.trim(), when: serviceTime(when.value), arrive_by: arriveBy, profile: party.value };
+      if (from.value.trim()) data.origin = from.value.trim();
+      if (returnAt.value) data.return_at = serviceTime(returnAt.value);
+      go.disabled = true; go.textContent = "Planning...";
+      err.textContent = "";
+      try {
+        const res = await planTrip(data);
+        notes.replaceChildren(...(res.notes || []).map((n) => h("div", {}, n)));
+      } catch (ex) {
+        err.textContent = (ex && ex.message) || String(ex); // the inputs stay as they are
+      } finally {
+        go.disabled = false; go.textContent = "Plan";
+      }
+    });
+
+    // On a phone the form folds away once a plan is shown.
+    const details = h("details", { class: "trip", open: true }, h("summary", {}, "New trip"), form);
+    return {
+      el: details,
+      show(plan) {
+        details.open = !(plan && matchMedia("(max-width: 800px)").matches);
+        notes.replaceChildren(...((plan && plan.notes) || []).map((n) => h("div", {}, n)));
+      },
+    };
+  }
+
   // lib is Leaflet's L (default) or google.maps with opts.provider === "google".
   function mount(host, lib, opts) {
     opts = opts || {};
     host.append(h("style", {}, CSS));
     const mapEl = h("div", { class: "map" });
     const side = h("div", { class: "side" });
+    const trip = opts.planTrip ? tripForm(opts.planTrip) : null;
+    const list = h("div", {});
+    side.append(...(trip ? [trip.el] : []), list);
     host.append(h("div", { class: "hm" }, mapEl, side));
 
     const view = opts.provider === "google" ? googleAdapter(lib, mapEl) : leafletAdapter(lib, mapEl);
@@ -218,7 +316,7 @@
       selected = i;
       const n = (planOptions || []).length;
       for (let j = 0; j < n; j++) view.style(j, j === i);
-      side.querySelectorAll(".opt").forEach((el, j) => el.classList.toggle("sel", j === i));
+      list.querySelectorAll(".opt").forEach((el, j) => el.classList.toggle("sel", j === i));
       if (i != null && i < n) view.fitOption(i);
     }
 
@@ -285,19 +383,19 @@
     }
 
     function drawList(data) {
-      side.replaceChildren();
-      side.append(h("h2", {}, "Trip options"));
-      if (opts.notice) side.append(h("div", { class: "err" }, opts.notice));
+      list.replaceChildren();
+      list.append(h("h2", {}, "Trip options"));
+      if (opts.notice) list.append(h("div", { class: "err" }, opts.notice));
       const errs = Object.entries(data.errors || {}).filter(([, v]) => v);
-      for (const [k, v] of errs) side.append(h("div", { class: "err" }, `${k}: ${v}`));
+      for (const [k, v] of errs) list.append(h("div", { class: "err" }, `${k}: ${v}`));
       const plan = data.plan;
       if (!plan) {
-        side.append(h("div", { class: "meta" }, "No trip planned yet. Ask Claude to plan a trip."));
+        list.append(h("div", { class: "meta" }, trip ? "No trip planned yet." : "No trip planned yet. Ask Claude to plan a trip."));
         return;
       }
-      side.append(h("div", { class: "meta" },
+      list.append(h("div", { class: "meta" },
         `${plan.origin.name} to ${plan.destination.name}` + (plan.profile ? ` (${plan.profile})` : "")));
-      for (const n of plan.notes || []) side.append(h("div", { class: "meta" }, n));
+      if (!trip) for (const n of plan.notes || []) list.append(h("div", { class: "meta" }, n)); // the form shows them otherwise
       plan.options.forEach((opt, i) => {
         const color = COLORS[i % COLORS.length];
         const el = h("div", { class: "opt", style: `--c:${color}` },
@@ -307,7 +405,7 @@
           (opt.warnings || []).map((r) => h("span", { class: "badge w" }, r.message)),
           opts.postFeedback ? feedbackUi(opt, (data.feedback || []).filter((f) => f.option_id === opt.id).reverse()) : null);
         el.addEventListener("click", () => select(i));
-        side.append(el);
+        list.append(el);
       });
     }
 
@@ -318,6 +416,7 @@
         drawSharing(data);
         drawPlan(data.plan);
         drawList(data);
+        if (trip) trip.show(data.plan);
         selected = null;
         if (data.plan) view.fitTrip();
       },

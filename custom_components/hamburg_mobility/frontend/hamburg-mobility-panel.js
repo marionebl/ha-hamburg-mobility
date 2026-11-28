@@ -97,13 +97,14 @@ class HamburgMobilityPanel extends HTMLElement {
     if (!this._view) return; // no map library at all; the host shows why
     this._view.update(data);
     // The service stores a new plan, then fires this event.
-    this._unsub = await this._hass.connection.subscribeEvents(() => this._reload(), "hamburg_mobility_plan_updated");
+    this._unsub = await this._hass.connection.subscribeEvents(() => this._planning || this._reload(), "hamburg_mobility_plan_updated");
   }
 
   _mount(lib, provider, notice) {
     this._host.replaceChildren();
     this._view = globalThis.HmMap.mount(this._host, lib, {
       provider, notice,
+      planTrip: (data) => this._plan(data),
       postFeedback: (body) => this._hass.callApi("POST", "hamburg_mobility/feedback", body),
     });
   }
@@ -120,6 +121,19 @@ class HamburgMobilityPanel extends HTMLElement {
       this._root.append(this._leafletCss);
     }
     this._mount(globalThis.L, "osm", notice);
+  }
+
+  // The explicit reload after a plan replaces the event reload (skipped while planning), so the list renders once.
+  async _plan(service_data) {
+    this._planning = true;
+    let res;
+    try {
+      res = await this._hass.callWS({ type: "call_service", domain: "hamburg_mobility", service: "plan_trip", service_data, return_response: true });
+    } finally {
+      this._planning = false;
+    }
+    await this._reload();
+    return (res && res.response) || {};
   }
 
   async _reload() {
