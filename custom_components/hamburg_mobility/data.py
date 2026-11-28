@@ -1,0 +1,86 @@
+"""Runtime data and shared helpers."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.location import has_location
+
+from .const import CONF_CONTACT, CONF_STADTRAD_API_KEY, CONF_STADTRAD_CLIENT_ID, CONF_STOPS
+from .coordinator import DeparturesCoordinator, SourceCoordinator
+from .core import TransitousClient
+
+_LATLON = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
+_ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
+
+
+@dataclass
+class HmData:
+    cambio: SourceCoordinator
+    getaround: SourceCoordinator
+    stadtrad: SourceCoordinator | None
+    departures: list[DeparturesCoordinator] = field(default_factory=list)
+    last_plan: dict[str, Any] | None = None  # full result incl. geometry, for the map
+
+
+type HmConfigEntry = ConfigEntry[HmData]
+
+
+def settings(entry: ConfigEntry) -> dict[str, Any]:
+    """Options override the data given at setup."""
+    return {**entry.data, **entry.options}
+
+
+def parse_stops(raw: str | None) -> list[str]:
+    seen: list[str] = []
+    for part in (raw or "").split(","):
+        name = part.strip()
+        if name and name.lower() not in (s.lower() for s in seen):
+            seen.append(name)
+    return seen
+
+
+def home_location(hass: HomeAssistant) -> tuple[float, float]:
+    zone = hass.states.get("zone.home")
+    if zone is not None and has_location(zone):
+        return float(zone.attributes["latitude"]), float(zone.attributes["longitude"])
+    return hass.config.latitude, hass.config.longitude
+
+
+def resolve_place(hass: HomeAssistant, value: str | None) -> str | tuple[float, float]:
+    """Free text stays text (geocoded later); "lat,lon" and located entities become coordinates."""
+    if value is None or not value.strip():
+        return home_location(hass)
+    text = value.strip()
+    if m := _LATLON.match(text):
+        return float(m[1]), float(m[2])
+    if _ENTITY_ID.match(text):
+        state = hass.states.get(text)
+        if state is None or not has_location(state):
+            raise ValueError(f"Entity {text} not found or has no latitude/longitude")
+        return float(state.attributes["latitude"]), float(state.attributes["longitude"])
+    return text
+
+
+def entry_contact(entry: ConfigEntry) -> str | None:
+    return settings(entry).get(CONF_CONTACT) or None
+
+
+def stadtrad_headers(entry: ConfigEntry) -> dict[str, str] | None:
+    s = settings(entry)
+    if s.get(CONF_STADTRAD_CLIENT_ID) and s.get(CONF_STADTRAD_API_KEY):
+        return {"DB-Client-Id": s[CONF_STADTRAD_CLIENT_ID], "DB-Api-Key": s[CONF_STADTRAD_API_KEY]}
+    return None
+
+
+async def resolve_stop(client: TransitousClient, text: str) -> dict[str, Any]:
+    """Geocode a stop name to a stop id."""
+    stops = await client.geocode_stops(text)
+    if not stops:
+        raise ValueError(f"No stop found for {text!r}")
+    return stops[0]
+
+

@@ -1,0 +1,14 @@
+{
+  "domain": "hamburg_mobility",
+  "name": "Hamburg Mobility",
+  "codeowners": ["@marionebl"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend", "panel_custom"],
+  "documentation": "https://github.com/marionebl/ha-hamburg-mobility",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/marionebl/ha-hamburg-mobility/issues",
+  "requirements": ["holidays>=0.84"],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

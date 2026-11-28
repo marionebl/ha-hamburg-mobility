@@ -175,3 +175,18 @@ async def test_strategy_failure_becomes_note_not_exception(session, fixture):
         m.get(CAMBIO, payload=fixture("cambio_stations.json"), repeat=True)
         res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", TUE, False, "alone")
     assert any(n.startswith("transit: failed") for n in res.notes)
+
+
+async def test_short_trip_has_no_car_share_and_a_note(session, api):
+    # Hoheluftbrücke -> Eppendorfer Baum is about 1 km
+    res = await plan_trip_result(session, (53.5826, 9.9766), (53.5901, 9.9790), SAT, False, "alone")
+    assert not [o for o in res.options if o.strategy == "car_share"]
+    assert any(n.startswith("car_share: skipped") for n in res.notes)
+
+
+async def test_at_most_three_options_per_strategy(session, api):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone")
+    counts: dict[str, int] = {}
+    for o in res.options:
+        counts[o.strategy] = counts.get(o.strategy, 0) + 1
+    assert counts and max(counts.values()) <= 3

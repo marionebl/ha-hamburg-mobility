@@ -1,0 +1,115 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Hamburg Mobility",
+        "description": "All fields are optional.",
+        "data": {
+          "contact": "Contact (optional)",
+          "stops": "Stops for departure sensors (optional)",
+          "stadtrad_client_id": "StadtRAD DB-Client-Id (optional)",
+          "stadtrad_api_key": "StadtRAD DB-Api-Key (optional)"
+        },
+        "data_description": {
+          "contact": "Added to the User-Agent sent to Transitous, e.g. an email address, so the operators can reach you.",
+          "stops": "Comma-separated stop names, e.g. Hoheluftbrücke, Dammtor. One sensor per stop.",
+          "stadtrad_client_id": "From the DB API Marketplace. StadtRAD is only queried when both StadtRAD fields are set.",
+          "stadtrad_api_key": "From the DB API Marketplace."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Hamburg Mobility",
+        "data": {
+          "contact": "Contact (optional)",
+          "stops": "Stops for departure sensors (optional)",
+          "stadtrad_client_id": "StadtRAD DB-Client-Id (optional)",
+          "stadtrad_api_key": "StadtRAD DB-Api-Key (optional)"
+        },
+        "data_description": {
+          "contact": "Added to the User-Agent sent to Transitous, e.g. an email address, so the operators can reach you.",
+          "stops": "Comma-separated stop names, e.g. Hoheluftbrücke, Dammtor. One sensor per stop.",
+          "stadtrad_client_id": "From the DB API Marketplace. StadtRAD is only queried when both StadtRAD fields are set.",
+          "stadtrad_api_key": "From the DB API Marketplace."
+        }
+      }
+    }
+  },
+  "services": {
+    "plan_trip": {
+      "name": "Plan trip",
+      "description": "Plan a multimodal trip in Hamburg and return ranked options: public transport (HVV, via Transitous), own bike, bike plus transit, and Cambio car sharing. Each option has times, duration, transfers, a one-line summary, and rule problems: violations (the option is not allowed, e.g. bike on U-/S-Bahn in peak hours, cargo bike on any HVV vehicle) and warnings (check something, e.g. a child seat). Options with violations are ranked last. The trip is also shown on the Mobility map panel (map_path).",
+      "fields": {
+        "origin": {
+          "name": "Origin",
+          "description": "Start of the trip. Free text (place or address in Hamburg), 'lat,lon', or an entity_id with latitude/longitude (zone, person, device_tracker). Default: the home zone."
+        },
+        "destination": {
+          "name": "Destination",
+          "description": "End of the trip. Free text (place or address), 'lat,lon', or an entity_id with latitude/longitude."
+        },
+        "when": {
+          "name": "When",
+          "description": "Departure time, or arrival time if arrive_by is true. Naive times are Europe/Berlin. Default: now."
+        },
+        "arrive_by": {
+          "name": "Arrive by",
+          "description": "Treat 'when' as the arrival time instead of the departure time."
+        },
+        "profile": {
+          "name": "Travel party",
+          "description": "Who travels, which decides the bike rules and the car size. alone: 1 adult with a bike. adult_child: 1 adult, 1 child, 1 bike. two_adults: 2 adults, 2 bikes. family: 2 adults, 2 children, 1 cargo bike (cargo bikes are not allowed on any HVV vehicle)."
+        },
+        "include_geometry": {
+          "name": "Include geometry",
+          "description": "Include the full route polylines per leg. They are large and rarely needed; the map panel always has them."
+        }
+      }
+    },
+    "sharing_nearby": {
+      "name": "Sharing nearby",
+      "description": "List shared vehicles near a location, nearest first: Cambio stations (station-based cars; the car count is NOT live), Getaround cars (live positions) and StadtRAD bikes (live, only when an API key is configured). Each result has provider, name, distance_m, lat, lon, classes (vehicle types), count and a live flag.",
+      "fields": {
+        "location": {
+          "name": "Location",
+          "description": "Center of the search. 'lat,lon' or an entity_id with latitude/longitude. Default: the home zone."
+        },
+        "radius_m": {
+          "name": "Radius",
+          "description": "Search radius in meters (50 to 20000)."
+        },
+        "kinds": {
+          "name": "Kinds",
+          "description": "Which providers to include: cambio, getaround, stadtrad. Default: all."
+        }
+      }
+    },
+    "departures": {
+      "name": "Departures",
+      "description": "Next departures at a Hamburg stop (HVV and other operators via Transitous). Returns line, headsign, planned time, expected time and whether the time is real-time. HVV real-time data is not available through Transitous, so most times are timetable times.",
+      "fields": {
+        "stop": {
+          "name": "Stop",
+          "description": "Stop name, e.g. 'Hoheluftbrücke'."
+        },
+        "count": {
+          "name": "Count",
+          "description": "Number of departures (1 to 20)."
+        }
+      }
+    },
+    "bike_rules": {
+      "name": "Bike rules",
+      "description": "Check whether bikes are banned on U-Bahn, S-Bahn and A-Bahn at a time (HVV Gemeinschaftstarif Teil A, section 11: Mon-Fri 06:00-09:00 and 16:00-18:00, except weekends, public holidays in Hamburg, 24/31 Dec and Hamburg summer school holidays). Returns restricted and the reason.",
+      "fields": {
+        "when": {
+          "name": "When",
+          "description": "Time to check. Naive times are Europe/Berlin. Default: now."
+        }
+      }
+    }
+  }
+}

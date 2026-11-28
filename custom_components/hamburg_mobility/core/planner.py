@@ -14,6 +14,9 @@ from .rules import BERLIN, check_option
 from .transitous import TransitousClient, TransitousError
 
 CAR_RADIUS_M = 3000
+# Below this straight-line distance, booking, unlocking and parking cost more than the drive saves.
+CAR_MIN_TRIP_M = 5000
+MAX_PER_STRATEGY = 3
 # Access legs to the car station are estimated, not routed: this keeps a trip at
 # 4 Transitous plan calls (transit, bike, bike_transit, car).
 _DETOUR = 1.3
@@ -204,7 +207,9 @@ async def plan_trip_result(
         tasks["bike"] = _bike(client, o, d, when, arrive_by, profile)
     if profile.bike in ("bike", "cargo_bike"):
         tasks["bike_transit"] = _bike_transit(client, o, d, when, arrive_by, profile)
-    tasks["car_share"] = _car_share(client, CambioClient(session, contact), o, d, when, arrive_by, profile)
+    trip_m = haversine_m(o.lat, o.lon, d.lat, d.lon)
+    if trip_m >= CAR_MIN_TRIP_M:
+        tasks["car_share"] = _car_share(client, CambioClient(session, contact), o, d, when, arrive_by, profile)
 
     results = await asyncio.gather(*tasks.values(), return_exceptions=True)
     options: list[Option] = []
@@ -231,6 +236,15 @@ async def plan_trip_result(
     options.sort(key=lambda x: x.score)
     seen: set = set()  # MOTIS returns the same trip more than once when pages overlap
     options = [o for o in options if (k := (o.strategy, o.summary, o.start)) not in seen and not seen.add(k)]
+    per: dict[str, int] = {}  # the best few per strategy keep an LLM response readable
+    capped = []
+    for opt in options:
+        per[opt.strategy] = per.get(opt.strategy, 0) + 1
+        if per[opt.strategy] <= MAX_PER_STRATEGY:
+            capped.append(opt)
+    options = capped
+    if trip_m < CAR_MIN_TRIP_M:
+        notes.append(f"car_share: skipped, trip under {CAR_MIN_TRIP_M / 1000:.0f} km")
     for i, opt in enumerate(options, 1):
         opt.id = f"{opt.strategy}-{i}"
     return TripResult(options, o, d, notes)

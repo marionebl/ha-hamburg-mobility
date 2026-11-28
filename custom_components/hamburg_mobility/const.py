@@ -1,0 +1,21 @@
+"""Constants for hamburg_mobility."""
+from datetime import timedelta
+
+DOMAIN = "hamburg_mobility"
+
+CONF_CONTACT = "contact"
+CONF_STOPS = "stops"
+CONF_STADTRAD_CLIENT_ID = "stadtrad_client_id"
+CONF_STADTRAD_API_KEY = "stadtrad_api_key"
+
+PANEL_PATH = "hamburg-mobility"
+STATIC_URL = "/hamburg_mobility_static"
+EVENT_PLAN_UPDATED = "hamburg_mobility_plan_updated"
+
+CAMBIO_INTERVAL = timedelta(hours=24)  # Cambio asks for at most 1 request per day
+CAMBIO_RETRY = timedelta(hours=1)  # only while there is no data at all
+GETAROUND_INTERVAL = timedelta(minutes=10)
+STADTRAD_INTERVAL = timedelta(minutes=2)
+DEPARTURES_INTERVAL = timedelta(minutes=2)  # Transitous asks for low load
+
+KINDS = ("cambio", "getaround", "stadtrad")

@@ -113,6 +113,14 @@ class TransitousClient:
         _GEOCODE_CACHE[key] = (_time.monotonic(), places)
         return places
 
+    async def geocode_stops(self, text: str, n: int = 5) -> list[dict[str, Any]]:
+        """Stops with their id (needed for stoptimes), Hamburg stops first."""
+        data = await self._get("/v1/geocode", {"text": text, "place": HAMBURG_BIAS, "numResults": n,
+                                               "type": "STOP"})
+        stops = [r for r in data if r.get("type") == "STOP"]
+        stops.sort(key=lambda r: not _in_hamburg(r))
+        return [{"id": r["id"], "name": r["name"], "lat": r["lat"], "lon": r["lon"]} for r in stops]
+
     async def plan(
         self, origin: Place, destination: Place, when: datetime, arrive_by: bool = False, *,
         transit: bool = True, direct_modes: str = "WALK",

@@ -1,0 +1,91 @@
+"""Hamburg Mobility: multimodal trip planning and car/bike sharing data for Home Assistant."""
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from homeassistant.components import frontend, panel_custom
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
+
+from .const import (
+    CAMBIO_INTERVAL, CAMBIO_RETRY, DEPARTURES_INTERVAL, DOMAIN, GETAROUND_INTERVAL, PANEL_PATH,
+    STADTRAD_INTERVAL, STATIC_URL,
+)
+from .coordinator import DeparturesCoordinator, SourceCoordinator
+from .core import GETAROUND_HAMBURG, STADTRAD_HAMBURG, CambioClient, GbfsClient, TransitousClient
+from .data import HmConfigEntry, HmData, entry_contact, parse_stops, resolve_stop, settings, stadtrad_headers
+from .http import HamburgMobilityMapView
+from .services import async_register_services
+
+_LOGGER = logging.getLogger(__name__)
+PLATFORMS = ["sensor"]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+_FRONTEND_DIR = Path(__file__).parent / "frontend"
+_VERSION = "0.1.0"  # cache-busting for the panel module; keep in sync with manifest.json
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    # Services and the HTTP view are global, so they exist before an entry is set up
+    # and answer with a clear error when none is configured.
+    async_register_services(hass)
+    hass.http.register_view(HamburgMobilityMapView())
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(STATIC_URL, str(_FRONTEND_DIR), cache_headers=False)]
+    )
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: HmConfigEntry) -> bool:
+    session = async_get_clientsession(hass)
+    contact = entry_contact(entry)
+    cfg = settings(entry)
+
+    async def cambio():
+        return [s.to_dict() for s in await CambioClient(session, contact).stations()]
+
+    async def getaround():
+        return [v.to_dict() for v in await GbfsClient(session, GETAROUND_HAMBURG, contact=contact).vehicles()]
+
+    headers = stadtrad_headers(entry)
+
+    async def stadtrad():
+        client = GbfsClient(session, STADTRAD_HAMBURG, headers=headers, contact=contact)
+        return {"stations": [s.to_dict() for s in await client.stations()],
+                "vehicles": [v.to_dict() for v in await client.vehicles()]}
+
+    c_cambio = SourceCoordinator(hass, entry, "cambio", CAMBIO_INTERVAL, cambio, [], retry=CAMBIO_RETRY)
+    c_getaround = SourceCoordinator(hass, entry, "getaround", GETAROUND_INTERVAL, getaround, [])
+    c_stadtrad = (SourceCoordinator(hass, entry, "stadtrad", STADTRAD_INTERVAL, stadtrad,
+                                    {"stations": [], "vehicles": []}) if headers else None)
+    client = TransitousClient(session, contact)
+    deps = [DeparturesCoordinator(hass, entry, client, stop, resolve_stop, DEPARTURES_INTERVAL)
+            for stop in parse_stops(cfg.get("stops"))]
+    entry.runtime_data = HmData(c_cambio, c_getaround, c_stadtrad, deps)
+
+    # async_refresh (not async_config_entry_first_refresh): a dead source must not block setup.
+    for coordinator in (c_cambio, c_getaround, c_stadtrad, *deps):
+        if coordinator is not None:
+            await coordinator.async_refresh()
+
+    # A reload after an options change must not hit "panel already registered".
+    frontend.async_remove_panel(hass, PANEL_PATH, warn_if_unknown=False)
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_PATH,
+        webcomponent_name="hamburg-mobility-panel",
+        sidebar_title="Mobility",
+        sidebar_icon="mdi:map-marker-path",
+        module_url=f"{STATIC_URL}/hamburg-mobility-panel.js?v={_VERSION}",
+    )
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: HmConfigEntry) -> bool:
+    if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        frontend.async_remove_panel(hass, PANEL_PATH, warn_if_unknown=False)
+    return unloaded

@@ -4,3 +4,5 @@ aioresponses
 # aioresponses 0.7.9 breaks with aiohttp >= 3.13
 aiohttp<3.13
 holidays
+# Home Assistant tests (tests/ha); needs its own virtualenv because it pins aiohttp 3.13
+pytest-homeassistant-custom-component
