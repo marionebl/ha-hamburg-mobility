@@ -17,6 +17,7 @@ from .core import (
     PROFILES, CambioAccount, CambioAuthError, CambioError, TransitousClient, TransitousError, VehicleClass,
     is_bike_restricted, pick_class, plan_trip_result, profile_for,
 )
+from .core.gbfs import GbfsStation
 from .core.geo import haversine_m
 from .core.rules import BERLIN
 from .data import HmData, entry_contact, google_server_key, party_members, resolve_place, resolve_stop, settings
@@ -129,7 +130,8 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
             async_get_clientsession(hass), _place(hass, p.get("origin")), _place(hass, p["destination"]),
             when, p["arrive_by"], profile, entry_contact(entry), return_at, d.cambio_account,
             google_server_key(entry),
-            return_leave_at=_berlin(p["return_leave_at"]) if p.get("return_leave_at") else None)
+            return_leave_at=_berlin(p["return_leave_at"]) if p.get("return_leave_at") else None,
+            stadtrad=[GbfsStation(**s) for s in d.stadtrad.data["stations"]] if d.stadtrad else None)
     except ValueError as err:  # place not found
         raise ServiceValidationError(str(err)) from err
     except _NETWORK_ERRORS as err:

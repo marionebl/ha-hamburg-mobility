@@ -1,0 +1,159 @@
+"""A locked own bike at the Cambio station also gets a StadtRAD variant."""
+import functools
+from datetime import datetime, timedelta
+
+import pytest
+
+from hm_core import Profile, plan_trip_result as _plan_trip_result
+from hm_core.gbfs import GbfsStation
+from hm_core.models import Leg, Option, Place
+from hm_core.planner import _select
+from hm_core.rules import BERLIN
+from test_planner import SAT, api, session  # noqa: F401  (fixtures)
+
+plan_trip_result = functools.partial(_plan_trip_result, max_options=None)
+
+ORIGIN = (53.5776, 9.9763)
+SMALL = [{"id": "x", "name": "Small only", "vehicleCount": 1,
+          "geoposition": {"latitude": 53.5826, "longitude": 9.9766},
+          "vehicleClasses": [{"id": "1", "displayName": "S Kleinwagen"}]}]
+KOMBI = [{**SMALL[0], "vehicleClasses": [{"id": "2", "displayName": "M Kombi"}]}]
+NEAR_ORIGIN = GbfsStation("a", "Origin Rack", 53.5780, 9.9770, 5, 3)
+NEAR_CAMBIO = GbfsStation("b", "Cambio Rack", 53.5822, 9.9770, 2, 4)
+STATIONS = [NEAR_ORIGIN, NEAR_CAMBIO]
+
+
+async def _cars(session, profile="alone", stadtrad=STATIONS):
+    res = await plan_trip_result(session, ORIGIN, "Blankenese", SAT, False, profile, stadtrad=stadtrad)
+    return {o.variant: o for o in res.options if o.strategy == "car_share"}
+
+
+async def test_locked_bike_gets_a_stadtrad_sibling(session, api):
+    api.state["cambio"] = SMALL
+    cars = await _cars(session)
+    sib, direct = cars["stadtrad"], cars["direct"]
+    assert [l.category for l in sib.legs] == ["walk", "bike", "walk", "car"]
+    bike = sib.legs[1]
+    assert bike.bike_kind == "stadtrad" and not bike.carries_bike and bike.line is None
+    assert (sib.legs[0].to_place.name, bike.to_place.name) == ("Origin Rack", "Cambio Rack")
+    assert sib.legs[-1].start >= direct.legs[-1].start
+    assert all(a.end == b.start for a, b in zip(sib.legs, sib.legs[1:]))
+    assert sib.availability == direct.availability and sib.violations == []
+    assert "StadtRAD" in sib.summary and "stays at the station" not in sib.summary
+    assert "lock it" not in sib.legs[-1].provider_note
+
+
+@pytest.mark.parametrize("name,cambio,profile,stations", [
+    ("class carries the bike", KOMBI, "alone", STATIONS),
+    ("children", SMALL, "adult_child", STATIONS),
+    ("no bikes at the origin", SMALL, "alone", [GbfsStation("a", "Origin Rack", 53.5780, 9.9770, 0, 3), NEAR_CAMBIO]),
+    ("no dock at the cambio station", SMALL, "alone", [NEAR_ORIGIN, GbfsStation("b", "Cambio Rack", 53.5822, 9.9770, 2, 0)]),
+    ("no data", SMALL, "alone", None),
+])
+async def test_no_sibling(session, api, name, cambio, profile, stations):
+    api.state["cambio"] = cambio
+    assert "stadtrad" not in await _cars(session, profile, stations)
+
+
+# --- selection ---------------------------------------------------------------------------
+
+T0 = datetime(2026, 11, 29, 10, 0, tzinfo=BERLIN)
+P = Place("x", 53.5, 10.0)
+
+
+def _leg(cat, minutes, start):
+    return Leg(cat.upper(), cat, start, start + timedelta(minutes=minutes), minutes * 60, 1000.0, P, P)
+
+
+def _opt(oid, strategy, variant, specs):
+    legs, t = [], T0
+    for cat, m in specs:
+        legs.append(_leg(cat, m, t))
+        t += timedelta(minutes=m)
+    o = Option(oid, strategy, legs, T0, t, int((t - T0).total_seconds()), 0)
+    o.variant = variant
+    return o
+
+
+def test_picked_locked_bike_option_brings_its_stadtrad_sibling():
+    direct = _opt("direct", "car_share", "direct", [("bike", 5), ("car", 20)])
+    sib = _opt("sib", "car_share", "stadtrad", [("walk", 3), ("bike", 5), ("walk", 2), ("car", 20)])
+    sib.legs[-1].start = direct.legs[-1].start  # same car leg
+    sib.end = direct.end
+    fastest = _opt("fast", "transit", None, [("walk", 5), ("u_bahn", 15)])
+    # without the rule the top four are fast, t0, t1 and direct; the sibling scores below t2
+    rest = [_opt(f"t{i}", "transit", None, [("walk", 5), ("bus", 25 + i if i < 2 else 40 + i)]) for i in range(4)]
+    ids = [o.id for o in _select([direct, sib, fastest, *rest], T0, False, [])]
+    assert len(ids) == 4 and {"direct", "sib", "fast"} <= set(ids)
+
+
+# --- depart / arrive_by timing -----------------------------------------------------------------
+
+async def test_depart_query_never_starts_before_when(session, api):
+    api.state["cambio"] = SMALL
+    cars = await _cars(session)
+    sib, direct = cars["stadtrad"], cars["direct"]
+    assert sib.start >= SAT and sib.legs[-1].start >= direct.legs[-1].start
+    assert all(a.end == b.start for a, b in zip(sib.legs, sib.legs[1:]))
+
+
+async def test_arrive_by_sibling_ends_with_the_direct_option(session, api):
+    api.state["cambio"] = SMALL
+    res = await plan_trip_result(session, ORIGIN, "Blankenese", SAT, True, "alone", stadtrad=STATIONS)
+    cars = {o.variant: o for o in res.options if o.strategy == "car_share"}
+    assert cars["stadtrad"].end == cars["direct"].end
+
+
+# --- StadtRAD around the rail ride -------------------------------------------------------------
+
+BT_START = GbfsStation("s1", "Start Rack", 53.5828, 9.9768, 4, 2)
+BT_STOP1 = GbfsStation("s2", "Ottensen Rack", 53.5598, 9.9272, 1, 5)
+BT_STOP2 = GbfsStation("s3", "Blankenese Rack", 53.5646, 9.8150, 3, 5)
+BT_END = GbfsStation("s4", "End Rack", 53.5592, 9.8065, 1, 4)
+BT_ALL = [BT_START, BT_STOP1, BT_STOP2, BT_END]
+TUE_PEAK = datetime(2026, 12, 1, 7, 30, tzinfo=BERLIN)
+
+
+async def _bt(session, when=TUE_PEAK, profile="alone", stations=BT_ALL, arrive_by=False):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", when, arrive_by, profile,
+                                 stadtrad=stations)
+    by = {}
+    for o in res.options:
+        by.setdefault(o.strategy, []).append(o)
+    return by
+
+
+async def test_transit_sibling_swaps_own_bike_legs_for_stadtrad(session, api):
+    by = await _bt(session)
+    sib = by["stadtrad_transit"][0]
+    cats = [l.category for l in sib.legs]
+    assert cats == ["walk", "bike", "walk", "s_bahn", "walk", "bike", "walk"]
+    rides = [l for l in sib.legs if l.category == "bike"]
+    assert all(l.bike_kind == "stadtrad" and not l.carries_bike and l.provider_note is None for l in rides)
+    assert not any(l.carries_bike for l in sib.legs)
+    assert all(a.end == b.start for a, b in zip(sib.legs, sib.legs[1:]))
+    assert "StadtRAD" in sib.summary and sib.transfers == 0
+    assert sib.start >= TUE_PEAK
+    # the own-bike original breaks the peak-hour ban, the sibling does not
+    assert [r.rule_id for r in by["bike_transit"][0].violations] == ["bike_peak_hours"]
+    assert sib.violations == []
+
+
+async def test_transit_sibling_absent_for_children_and_without_stations(session, api):
+    assert "stadtrad_transit" not in await _bt(session, profile="adult_child")
+    assert "stadtrad_transit" not in await _bt(session, stations=None)
+
+
+async def test_transit_sibling_needs_stations_unless_the_bike_leg_is_short(session, api):
+    # Start side has no bikes and its own-bike leg is long: no sibling.
+    no_start = [GbfsStation("s1", "Start Rack", 53.5828, 9.9768, 0, 2), BT_STOP1, BT_STOP2, BT_END]
+    assert "stadtrad_transit" not in await _bt(session, stations=no_start)
+    # End side has no stations but its leg is under 1200 m: it is walked.
+    sib = (await _bt(session, stations=[BT_START, BT_STOP1]))["stadtrad_transit"][0]
+    assert [l.category for l in sib.legs] == ["walk", "bike", "walk", "s_bahn", "walk"]
+
+
+async def test_transit_siblings_never_start_before_when(session, api):
+    when = datetime(2026, 12, 1, 7, 34, tzinfo=BERLIN)
+    for o in (await _bt(session, when=when)).get("stadtrad_transit", []):
+        assert o.start >= when

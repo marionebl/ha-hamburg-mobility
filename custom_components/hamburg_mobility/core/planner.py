@@ -11,6 +11,7 @@ import aiohttp
 
 from .cambio import CLASS_PROFILES, _UNKNOWN_CLASS, CambioClient, CambioStation, VehicleClass
 from .cambio_account import CambioAccount, CambioError, Proposal
+from .gbfs import GbfsStation
 from .geo import haversine_m
 from .google import GoogleClient, GoogleError
 from .models import TRANSIT_CATEGORIES, PROFILES, Leg, Option, Place, Profile, RuleResult, _Serializable
@@ -25,7 +26,7 @@ CAR_MIN_TRIP_M = 5000
 MAX_OPTIONS = 4
 BIKE_ONLY_MAX_S = 90 * 60
 # The user's mode preference (bike > train/bus > car), as minutes added to the arrival offset.
-_MODE_PENALTY_S = {"bike": 0, "bike_transit": 5 * 60, "transit": 5 * 60, "car_share": 15 * 60}
+_MODE_PENALTY_S = {"bike": 0, "bike_transit": 5 * 60, "transit": 5 * 60, "stadtrad_transit": 5 * 60, "car_share": 15 * 60}
 _LEG_PENALTY_S = 4 * 60  # per extra leg: fewer legs are preferred
 _SHORT_LEG_S = 120  # walks under 2 min (platform changes) do not count as a leg
 # Access legs to the car station are estimated, not routed: this keeps a trip at
@@ -39,7 +40,11 @@ _CAR_MAX_DIRECT_S = 4 * 3600  # server default (30 min) drops coast trips
 _CAR_MPS = 11.0
 _CAR_URBAN_MPS = 25 / 3.6  # estimate for the unrouted drive station -> home
 _HOME_STOP_S = 5 * 60  # loading the family and the seat
+_SHORT_BIKE_M = 1200  # an own-bike leg this short is walked when no StadtRAD stations fit
+T_ZERO = datetime(2000, 1, 1, tzinfo=BERLIN)
 _STATION_NOTE = "Cambio is station-based: the car returns to this station"
+STADTRAD_ORIGIN_M = 1000  # max walk to the StadtRAD station where the ride starts
+STADTRAD_CAMBIO_M = 500  # max distance from the drop-off station to the Cambio station
 
 
 @dataclass
@@ -81,7 +86,8 @@ def _summary(legs: list[Leg], duration_s: int, transfers: int) -> str:
             if leg.distance_m >= 50:
                 parts.append(f"walk {_fmt_dist(leg.distance_m)}")
         elif leg.category == "bike":
-            parts.append(f"bike {_fmt_dist(leg.distance_m)} to {to}")
+            parts.append(f"{'StadtRAD' if leg.bike_kind == 'stadtrad' else 'bike'} "
+                         f"{_fmt_dist(leg.distance_m)} to {to}")
         elif leg.category == "car":
             parts.append(f"drive {_fmt_dist(leg.distance_m)} to {to}")
         else:
@@ -259,8 +265,98 @@ async def _availability(account: CambioAccount, o: Place, d: Place, when: dateti
     return best, avail, None  # a shifted window is used as offered: _car_share moves the trip
 
 
+def _nearest(stations: list[GbfsStation], p: Place, max_m: float, ok, skip: str | None = None):
+    hits = [(haversine_m(p.lat, p.lon, s.lat, s.lon), s) for s in stations if s.id != skip and ok(s)]
+    hits = [h for h in hits if h[0] <= max_m]
+    return min(hits, key=lambda h: h[0])[1] if hits else None
+
+
+def _stadtrad_option(o: Place, station: Place, direct: Option, stations: list[GbfsStation],
+                     profile: Profile, car_note: str, when: datetime, arrive_by: bool) -> Option | None:
+    """The same trip with a StadtRAD to the Cambio station, so no own bike stays locked there."""
+    a = _nearest(stations, o, STADTRAD_ORIGIN_M,
+                 lambda s: s.vehicles_available is not None and s.vehicles_available >= profile.adults)
+    b = a and _nearest(stations, station, STADTRAD_CAMBIO_M,
+                       lambda s: s.docks_available is None or s.docks_available >= profile.adults, a.id)
+    if not a or not b:
+        return None
+    pa, pb = Place(a.name, a.lat, a.lon), Place(b.name, b.lat, b.lon)
+    car = copy.deepcopy(direct.legs[-1])
+    car.provider_note = car_note  # without the locked-bike hint
+    # Chained backwards from the car so its start (the booking) stays the same.
+    walk2 = _estimate_leg(pb, station, car.start, profile, False)
+    ride = _estimate_leg(pa, pb, car.start, profile, True)
+    walk1 = _estimate_leg(o, pa, car.start, profile, False)
+    t = car.start
+    for leg in (walk2, ride, walk1):
+        _shift(leg, t - timedelta(seconds=leg.duration_s))
+        t = leg.start
+    ride.carries_bike, ride.bike_kind = False, "stadtrad"
+    ride.provider_note = "StadtRAD must be returned to a station; availability not checked"
+    legs = [walk1, ride, walk2, car]
+    if not arrive_by and walk1.start < when:  # a departure query never starts early: the car starts later
+        late = when - walk1.start
+        legs = [_shift(l, l.start + late) for l in legs]
+    opt = _make_option("car_share", legs, profile)
+    opt.variant, opt.availability = "stadtrad", direct.availability
+    return opt
+
+
+def _ride_chain(a: Place, b: Place, stations: list[GbfsStation], profile: Profile,
+                a_m: float, b_m: float) -> list[Leg] | None:
+    """walk, StadtRAD ride, walk from a to b (unplaced in time): bikes near a, docks near b."""
+    sa = _nearest(stations, a, a_m,
+                  lambda s: s.vehicles_available is not None and s.vehicles_available >= profile.adults)
+    sb = sa and _nearest(stations, b, b_m,
+                         lambda s: s.docks_available is None or s.docks_available >= profile.adults, sa.id)
+    if not sa or not sb:
+        return None
+    pa, pb = Place(sa.name, sa.lat, sa.lon), Place(sb.name, sb.lat, sb.lon)
+    ride = _estimate_leg(pa, pb, T_ZERO, profile, True)
+    ride.carries_bike, ride.bike_kind, ride.provider_note = False, "stadtrad", None
+    return [_estimate_leg(a, pa, T_ZERO, profile, False), ride, _estimate_leg(pb, b, T_ZERO, profile, False)]
+
+
+def _stadtrad_transit_option(bt: Option, stations: list[GbfsStation], profile: Profile,
+                             when: datetime, arrive_by: bool) -> Option | None:
+    """The own-bike legs around the rail ride become walk, StadtRAD, walk. None if a side has no stations
+    and its bike leg is too long to walk."""
+    legs = copy.deepcopy(bt.legs)
+    first, last = legs[0].category == "bike", legs[-1].category == "bike"
+    mid = legs[1 if first else 0: len(legs) - 1 if last else len(legs)]
+    if not mid or any(l.category == "bike" for l in mid):
+        return None
+    for l in mid:
+        l.carries_bike, l.bike_kind = False, None
+
+    def side(leg: Leg, a_m: float, b_m: float) -> list[Leg] | None:
+        a, b = leg.from_place, leg.to_place
+        if chain := _ride_chain(a, b, stations, profile, a_m, b_m):
+            return chain
+        if haversine_m(a.lat, a.lon, b.lat, b.lon) * _DETOUR < _SHORT_BIKE_M:
+            return [_estimate_leg(a, b, T_ZERO, profile, False)]
+        return None
+
+    pre = side(legs[0], STADTRAD_ORIGIN_M, STADTRAD_CAMBIO_M) if first else []
+    post = side(legs[-1], STADTRAD_CAMBIO_M, STADTRAD_ORIGIN_M) if last else []
+    if pre is None or post is None:
+        return None
+    t = mid[0].start
+    for l in reversed(pre):
+        _shift(l, t - timedelta(seconds=l.duration_s))
+        t = l.start
+    t = mid[-1].end
+    for l in post:
+        _shift(l, t)
+        t = l.end
+    new = pre + mid + post
+    if (not arrive_by and new[0].start < when) or (arrive_by and new[-1].end > when):
+        return None
+    return _make_option("stadtrad_transit", new, profile)
+
+
 async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
-                     return_at, google=None) -> tuple[list[Option], str | None]:
+                     return_at, google=None, stadtrad=None) -> tuple[list[Option], str | None]:
     near = await cambio.nearby(o.lat, o.lon, CAR_RADIUS_M)
     by_id = {s.id: s for s in await cambio.stations()}
     chosen = None
@@ -335,6 +431,7 @@ async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
         car.provider_note = f"{_STATION_NOTE} ({station.name}, class {cls_name})"
         if route.provider_note == _GOOGLE_NOTE:
             car.provider_note += f". {_GOOGLE_NOTE}"
+        base_note = car.provider_note
         if use_bike and carry:
             car.carries_bike, car.bike_kind = True, profile.bike
         elif use_bike:
@@ -369,6 +466,9 @@ async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
         if use_bike and not carry and variant != "pickup":
             opt.summary = opt.summary.rstrip(".") + ", bike stays at the station."
         options.append(opt)
+        if stadtrad and variant == "direct" and profile.children == 0 and profile.bike == "bike" and not carry:
+            if sib := _stadtrad_option(o, station, opt, stadtrad, profile, base_note, when, arrive_by):
+                options.append(sib)
     return options, note
 
 
@@ -378,7 +478,7 @@ async def plan_trip_result(
     profile: Profile | str = "alone", contact: str | None = None,
     return_at: datetime | None = None, cambio: CambioAccount | None = None,
     google_key: str | None = None, max_options: int | None = MAX_OPTIONS,
-    return_leave_at: datetime | None = None,
+    return_leave_at: datetime | None = None, stadtrad: list[GbfsStation] | None = None,
 ) -> TripResult:
     """max_options=None returns every option, rule breakers ranked last (used by tests of the strategies)."""
     profile = PROFILES[profile] if isinstance(profile, str) else profile
@@ -400,7 +500,7 @@ async def plan_trip_result(
     trip_m = haversine_m(o.lat, o.lon, d.lat, d.lon)
     if trip_m >= CAR_MIN_TRIP_M:
         tasks["car_share"] = _car_share(client, CambioClient(session, contact), cambio, o, d, when,
-                                        arrive_by, profile, return_at, google)
+                                        arrive_by, profile, return_at, google, stadtrad)
 
     results = await asyncio.gather(*tasks.values(), return_exceptions=True)
     options: list[Option] = []
@@ -419,6 +519,10 @@ async def plan_trip_result(
             if not res:
                 notes.append(f"{name}: no connection found")
             options += res
+
+    if stadtrad and profile.bike == "bike" and profile.children == 0:
+        options += [s for o in options if o.strategy == "bike_transit"
+                    if (s := _stadtrad_transit_option(o, stadtrad, profile, when, arrive_by))]
 
     seen: set = set()  # MOTIS returns the same trip more than once when pages overlap
     options = [o for o in options if (k := (o.strategy, o.summary, o.start)) not in seen and not seen.add(k)]
@@ -466,6 +570,22 @@ def _select(options: list[Option], when: datetime, arrive_by: bool, notes: list[
             break
         if o not in picked:
             picked.append(o)
+    # A picked option that locks the own bike brings its StadtRAD variant.
+    keep = [picked[0], *bike[:1]]
+    for p in list(picked):
+        sib = next((s for s in valid if s.variant == "stadtrad" and s.strategy == p.strategy
+                    and p.variant == "direct" and s.legs[-1].start == p.legs[-1].start
+                    and s.legs[-1].to_place == p.legs[-1].to_place), None)
+        if not sib or sib in picked:
+            continue
+        keep.append(p)
+        if len(picked) >= max_options:
+            drop = [x for x in picked if x not in keep]
+            if not drop:
+                continue
+            picked.remove(max(drop, key=lambda x: x.score))
+        picked.append(sib)
+        keep.append(sib)
     return sorted(picked, key=lambda o: o.score)
 
 

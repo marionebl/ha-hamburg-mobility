@@ -175,3 +175,24 @@ async def test_options_store_google_key_and_map_view_picks_provider(hass, setup,
     await hass.async_block_till_done()
     body = await (await (await hass_client()).get("/api/hamburg_mobility/map")).json()
     assert body["map_provider"] == "osm"
+
+
+async def test_plan_trip_passes_live_stadtrad_stations(hass, setup, call, monkeypatch):
+    import types
+    from custom_components.hamburg_mobility import services
+    from custom_components.hamburg_mobility.core.gbfs import GbfsStation
+    await setup()
+    entry = hass.config_entries.async_entries("hamburg_mobility")[0]
+    entry.runtime_data.stadtrad = types.SimpleNamespace(data={"stations": [
+        {"id": "s1", "name": "Rack", "lat": 53.58, "lon": 9.97, "vehicles_available": 3, "docks_available": 5}],
+        "vehicles": []})
+    seen = {}
+    real = services.plan_trip_result
+
+    async def spy(*a, **kw):
+        seen.update(kw)
+        return await real(*a, **kw)
+    monkeypatch.setattr(services, "plan_trip_result", spy)
+    await call("plan_trip", origin="Hoheluftbrücke", destination="Blankenese",
+               when="2026-12-05T07:30:00", profile="alone")
+    assert seen["stadtrad"] == [GbfsStation("s1", "Rack", 53.58, 9.97, 3, 5)]
