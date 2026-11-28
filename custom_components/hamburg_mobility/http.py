@@ -10,7 +10,8 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.http import KEY_HASS
 
-from .const import DOMAIN
+from .const import CONF_GOOGLE_MAPS_API_KEY, DOMAIN
+from .data import settings
 from .services import FEEDBACK_SCHEMA, add_feedback
 
 
@@ -23,11 +24,14 @@ class HamburgMobilityMapView(HomeAssistantView):
         hass = request.app[KEY_HASS]
         body: dict[str, Any] = {
             "cambio": [], "getaround": [], "stadtrad": {"stations": [], "vehicles": []},
-            "plan": None, "feedback": [], "errors": {}, "generated_at": datetime.now(timezone.utc).isoformat(),
+            "plan": None, "feedback": [], "errors": {}, "map_provider": "osm", "generated_at": datetime.now(timezone.utc).isoformat(),
         }
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if entries:
             d = entries[0].runtime_data
+            # Browser-side key, only for authenticated users (who can read the options anyway).
+            if key := (settings(entries[0]).get(CONF_GOOGLE_MAPS_API_KEY) or "").strip():
+                body["map_provider"], body["google_maps_api_key"] = "google", key
             body["cambio"], body["getaround"] = d.cambio.data, d.getaround.data
             body["errors"] = {"cambio": d.cambio.error, "getaround": d.getaround.error}
             if d.stadtrad:

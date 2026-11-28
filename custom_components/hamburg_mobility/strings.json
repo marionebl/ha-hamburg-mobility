@@ -11,7 +11,8 @@
           "stadtrad_api_key": "StadtRAD DB-Api-Key (optional)",
           "cambio_username": "Cambio username (optional)",
           "cambio_password": "Cambio password (optional)",
-          "cambio_pin": "Cambio PIN (optional)"
+          "cambio_pin": "Cambio PIN (optional)",
+          "google_maps_api_key": "Google Maps API key (optional)"
         },
         "data_description": {
           "contact": "Added to the User-Agent sent to Transitous, e.g. an email address, so the operators can reach you.",
@@ -20,7 +21,8 @@
           "stadtrad_api_key": "From the DB API Marketplace.",
           "cambio_username": "Your login for my.cambio-carsharing.de. With username and password, plan_trip checks live availability and the cambio_* services work.",
           "cambio_password": "Stored in this Home Assistant config entry. Never logged.",
-          "cambio_pin": "4-digit PIN that Cambio asks for to confirm or cancel a booking. Needed for cambio_book and cambio_cancel only."
+          "cambio_pin": "4-digit PIN that Cambio asks for to confirm or cancel a booking. Needed for cambio_book and cambio_cancel only.",
+          "google_maps_api_key": "Browser key for the Maps JavaScript API; the Mobility panel then uses Google Maps instead of OpenStreetMap. Restrict it to your Home Assistant URL (HTTP referrer). Visible to logged-in Home Assistant users."
         }
       }
     },
@@ -42,7 +44,8 @@
           "stadtrad_api_key": "StadtRAD DB-Api-Key (optional)",
           "cambio_username": "Cambio username (optional)",
           "cambio_password": "Cambio password (optional)",
-          "cambio_pin": "Cambio PIN (optional)"
+          "cambio_pin": "Cambio PIN (optional)",
+          "google_maps_api_key": "Google Maps API key (optional)"
         },
         "data_description": {
           "contact": "Added to the User-Agent sent to Transitous, e.g. an email address, so the operators can reach you.",
@@ -51,7 +54,8 @@
           "stadtrad_api_key": "From the DB API Marketplace.",
           "cambio_username": "Your login for my.cambio-carsharing.de. With username and password, plan_trip checks live availability and the cambio_* services work.",
           "cambio_password": "Stored in this Home Assistant config entry. Never logged.",
-          "cambio_pin": "4-digit PIN that Cambio asks for to confirm or cancel a booking. Needed for cambio_book and cambio_cancel only."
+          "cambio_pin": "4-digit PIN that Cambio asks for to confirm or cancel a booking. Needed for cambio_book and cambio_cancel only.",
+          "google_maps_api_key": "Browser key for the Maps JavaScript API; the Mobility panel then uses Google Maps instead of OpenStreetMap. Restrict it to your Home Assistant URL (HTTP referrer). Visible to logged-in Home Assistant users."
         }
       }
     },

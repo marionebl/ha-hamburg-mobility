@@ -16,7 +16,7 @@ Plan multimodal trips in Hamburg and see car- and bike-sharing on a map.
    - `stadtrad_client_id`, `stadtrad_api_key`: DB API Marketplace credentials for StadtRAD.
    - `cambio_username`, `cambio_password`, `cambio_pin`: your own Cambio account, see [Cambio account](#cambio-account).
 
-The home location is the `zone.home` zone. Only one instance can be added. The panel loads Leaflet from unpkg and map tiles from OpenStreetMap in your browser, so the browser needs internet access.
+The home location is the `zone.home` zone. Only one instance can be added. The panel loads its map in your browser, so the browser needs internet access: Leaflet from unpkg with OpenStreetMap tiles by default, or Google Maps if you set a key (see [Google Maps](#google-maps)).
 
 ## Data sources and their terms
 
@@ -29,7 +29,7 @@ The home location is the `zone.home` zone. Only one instance can be added. The p
 | StadtRAD Hamburg (GBFS v2 via DB API Marketplace) | bike stations and bikes | Needs your own DB API Marketplace key. Only queried when both StadtRAD fields are set, every 2 minutes. |
 | MILES | | Not supported yet. |
 
-Map data: OpenStreetMap contributors.
+Map data: OpenStreetMap contributors (default), or Google Maps when a key is set (Google's terms apply).
 
 ## HVV bike rules applied
 
@@ -131,9 +131,25 @@ Optional. With your Cambio username and password (the login of my.cambio-carshar
 
 **Unofficial.** Cambio publishes no API for this. The endpoints and field names were read from Cambio's own web app (my.cambio-carsharing.de, version 1.0.102) and can change without notice. The OAuth client id and secret in the code are the public ones shipped in that web app. Use it only with your own account.
 
+## Google Maps
+
+Optional. Without a key the panel uses OpenStreetMap. With one it shows the same content (stations, cars, StadtRAD, trip options, comments) on a Google map.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/) create or pick a project and link a billing account (Google requires one, also for the free tier).
+2. Enable the **Maps JavaScript API** (APIs & Services, Library).
+3. Create an API key (APIs & Services, Credentials).
+4. Restrict it: application restriction **Websites** (HTTP referrers) with `https://<your-home-assistant-host>/*`, and API restriction **Maps JavaScript API** only.
+5. Paste the key into Settings, Devices & services, Hamburg Mobility, Configure, **Google Maps API key**. Clear the field to go back to OpenStreetMap.
+
+Cost: each panel load is one "Dynamic Maps" map load; Google includes 10,000 per month at no charge (check Google's current pricing), far above normal use of one panel.
+
+**The key is not secret.** Maps JavaScript keys run in the browser, so the map endpoint returns it to every logged-in Home Assistant user (the panel is admin-only, and admins can read the options anyway). The referrer and API restrictions are what protect it.
+
+**Referrer.** The panel loads the Google script with `referrerPolicy="strict-origin-when-cross-origin"` because Home Assistant's frontend strips the Referer by default and the referrer restriction needs it. Google's own follow-up requests are made by Google's loader and follow the page's policy; if Google rejects them, the panel falls back to OpenStreetMap and shows a notice (Google calls `gm_authFailure`). If you see that notice with a correct key, check the restriction first, then see this as a possible limit of the Home Assistant referrer policy.
+
 ## Map endpoint
 
-`GET /api/hamburg_mobility/map` (needs a Home Assistant token) returns `cambio`, `getaround`, `stadtrad`, `plan` (with geometry), `errors` and `generated_at`.
+`GET /api/hamburg_mobility/map` (needs a Home Assistant token) returns `cambio`, `getaround`, `stadtrad`, `plan` (with geometry), `errors`, `map_provider` (`google` or `osm`), `google_maps_api_key` (only with provider `google`) and `generated_at`.
 
 ## Known limits
 

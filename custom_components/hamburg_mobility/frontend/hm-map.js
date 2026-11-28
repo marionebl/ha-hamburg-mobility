@@ -55,88 +55,189 @@
     return pts;
   }
 
-  function mount(host, L, opts) {
-    opts = opts || {};
-    host.append(h("style", {}, CSS));
-    const mapEl = h("div", { class: "map" });
-    const side = h("div", { class: "side" });
-    host.append(h("div", { class: "hm" }, mapEl, side));
+  const LAYER_NAMES = ["Cambio stations", "Getaround cars", "StadtRAD", "Trip options"];
 
+  // The two adapters are the only code that knows a map library. Items are opaque handles.
+  function leafletAdapter(L, mapEl) {
     const map = L.map(mapEl).setView([53.5511, 9.9937], 11);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, attribution: "&copy; OpenStreetMap contributors",
       // OSM blocks tile requests without a Referer; the HA frontend's policy strips it.
       referrerPolicy: "strict-origin-when-cross-origin",
     }).addTo(map);
-    const layers = {
-      "Cambio stations": L.layerGroup().addTo(map),
-      "Getaround cars": L.layerGroup().addTo(map),
-      "StadtRAD": L.layerGroup().addTo(map),
-      "Trip options": L.featureGroup().addTo(map),
-    };
+    const layers = {};
+    for (const n of LAYER_NAMES) layers[n] = (n === "Trip options" ? L.featureGroup() : L.layerGroup()).addTo(map);
     L.control.layers(null, layers, { collapsed: true }).addTo(map);
     // The panel container may get its size after mount.
     setTimeout(() => map.invalidateSize(), 0);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
+    const groups = [];
+    return {
+      map,
+      clear(layer) { layers[layer].clearLayers(); },
+      dot(layer, lat, lon, color, r, popup) {
+        layers[layer].addLayer(L.circleMarker([lat, lon], { radius: r, color, weight: 1, fillColor: color, fillOpacity: 0.7 }).bindPopup(popup));
+      },
+      pin(lat, lon, title, text) {
+        L.marker([lat, lon], { title }).bindPopup(text).addTo(layers["Trip options"]);
+      },
+      // Starts a new option; its lines are added with line() and styled together.
+      option() {
+        const g = L.featureGroup().addTo(layers["Trip options"]);
+        groups.push(g);
+        return groups.length - 1;
+      },
+      line(opt, pts, color, dashed, tip) {
+        L.polyline(pts, { color, weight: 3, opacity: 0.35, dashArray: dashed ? "2 8" : null }).bindTooltip(tip).addTo(groups[opt]);
+      },
+      resetOptions() { groups.length = 0; },
+      style(opt, on) {
+        groups[opt].eachLayer((l) => l.setStyle({ weight: on ? 7 : 3, opacity: on ? 0.95 : 0.35 }));
+        if (on) groups[opt].bringToFront();
+      },
+      fitOption(opt) { map.fitBounds(groups[opt].getBounds(), { padding: [30, 30] }); },
+      fitTrip() {
+        const b = layers["Trip options"].getBounds();
+        if (b.isValid()) map.fitBounds(b, { padding: [30, 30] });
+      },
+    };
+  }
 
-    let optionGroups = [];
+  // Classic Marker/Polyline: no Map ID needed (AdvancedMarkerElement requires one).
+  function googleAdapter(gm, mapEl) {
+    const map = new gm.Map(mapEl, { center: { lat: 53.5511, lng: 9.9937 }, zoom: 11, streetViewControl: false, mapTypeControl: false });
+    const info = new gm.InfoWindow();
+    const items = Object.fromEntries(LAYER_NAMES.map((n) => [n, []])); // overlays per toggle
+    const optionLines = [];
+    const ll = (lat, lon) => ({ lat, lng: lon });
+    // Strings become text nodes: InfoWindow would parse a string as HTML.
+    const popup = (overlay, content, atClick) => overlay.addListener("click", (e) => {
+      info.setContent(typeof content === "string" ? document.createTextNode(content) : content);
+      if (atClick) { info.setPosition(e.latLng); info.open({ map }); } else info.open({ map, anchor: overlay });
+    });
+    // One checkbox per layer, like Leaflet's layer control.
+    const ctl = document.createElement("div");
+    ctl.style.cssText = "background:#fff;color:#222;margin:10px;padding:6px 8px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.3);font:12px system-ui,sans-serif";
+    const visible = {};
+    for (const n of LAYER_NAMES) {
+      visible[n] = true;
+      const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: true });
+      cb.addEventListener("change", () => {
+        visible[n] = cb.checked;
+        for (const o of items[n]) o.setMap(cb.checked ? map : null);
+      });
+      const label = document.createElement("label");
+      label.style.cssText = "display:block;cursor:pointer";
+      label.append(cb, ` ${n}`);
+      ctl.append(label);
+    }
+    map.controls[gm.ControlPosition.TOP_RIGHT].push(ctl);
+    const add = (layer, o) => { items[layer].push(o); o.setMap(visible[layer] ? map : null); return o; };
+    const bounds = (lines) => {
+      const b = new gm.LatLngBounds();
+      for (const l of lines) l.getPath().forEach((p) => b.extend(p));
+      return b;
+    };
+    const fit = (b) => { if (!b.isEmpty()) map.fitBounds(b, 30); };
+    return {
+      map,
+      clear(layer) {
+        for (const o of items[layer]) o.setMap(null);
+        items[layer].length = 0;
+      },
+      dot(layer, lat, lon, color, r, content) {
+        // A symbol marker is sized in pixels like Leaflet's circleMarker; a Circle would be in metres.
+        const m = add(layer, new gm.Marker({ position: ll(lat, lon), icon: { path: gm.SymbolPath.CIRCLE, scale: r,
+          fillColor: color, fillOpacity: 0.7, strokeColor: color, strokeWeight: 1 } }));
+        popup(m, content, false);
+      },
+      pin(lat, lon, title, text) {
+        const m = add("Trip options", new gm.Marker({ position: ll(lat, lon), title }));
+        popup(m, text, false);
+      },
+      option() { optionLines.push([]); return optionLines.length - 1; },
+      line(opt, pts, color, dashed, tip) {
+        const base = { strokeColor: color, strokeWeight: 3, strokeOpacity: 0.35 };
+        const l = add("Trip options", new gm.Polyline({
+          path: pts.map(([a, b]) => ll(a, b)),
+          ...(dashed ? { strokeOpacity: 0, icons: [{ icon: { path: "M 0,-1 0,1", strokeColor: color, strokeOpacity: 0.35, scale: 3 }, offset: "0", repeat: "10px" }] } : base),
+        }));
+        l.hmDashed = dashed; l.hmColor = color;
+        popup(l, tip, true);
+        optionLines[opt].push(l);
+      },
+      resetOptions() { optionLines.length = 0; },
+      style(opt, on) {
+        for (const l of optionLines[opt]) {
+          const w = on ? 7 : 3, o = on ? 0.95 : 0.35;
+          if (l.hmDashed) l.setOptions({ icons: [{ icon: { path: "M 0,-1 0,1", strokeColor: l.hmColor, strokeOpacity: o, scale: w }, offset: "0", repeat: "10px" }] });
+          else l.setOptions({ strokeWeight: w, strokeOpacity: o });
+          l.setOptions({ zIndex: on ? 2 : 1 });
+        }
+      },
+      fitOption(opt) { fit(bounds(optionLines[opt])); },
+      fitTrip() { fit(bounds(optionLines.flat())); },
+    };
+  }
+
+  // lib is Leaflet's L (default) or google.maps with opts.provider === "google".
+  function mount(host, lib, opts) {
+    opts = opts || {};
+    host.append(h("style", {}, CSS));
+    const mapEl = h("div", { class: "map" });
+    const side = h("div", { class: "side" });
+    host.append(h("div", { class: "hm" }, mapEl, side));
+
+    const view = opts.provider === "google" ? googleAdapter(lib, mapEl) : leafletAdapter(lib, mapEl);
     let selected = null;
 
-    function dot(lat, lon, color, r, popup) {
-      return L.circleMarker([lat, lon], { radius: r, color, weight: 1, fillColor: color, fillOpacity: 0.7 }).bindPopup(popup);
-    }
-
     function drawSharing(data) {
-      for (const k of ["Cambio stations", "Getaround cars", "StadtRAD"]) layers[k].clearLayers();
+      for (const k of ["Cambio stations", "Getaround cars", "StadtRAD"]) view.clear(k);
       for (const s of data.cambio || []) {
         const classes = (s.classes || []).map((c) => c.name).join(", ") || "unknown";
-        layers["Cambio stations"].addLayer(dot(s.lat, s.lon, "#e53935", 7, h("div", {},
+        view.dot("Cambio stations", s.lat, s.lon, "#e53935", 7, h("div", {},
           h("b", {}, s.name), h("br"), `Classes: ${classes}`, h("br"), `Cars: ${s.vehicle_count}`, h("br"),
-          h("i", {}, "Availability is not live"))));
+          h("i", {}, "Availability is not live")));
       }
       for (const v of data.getaround || []) {
-        layers["Getaround cars"].addLayer(dot(v.lat, v.lon, "#039be5", 4, h("div", {},
+        view.dot("Getaround cars", v.lat, v.lon, "#039be5", 4, h("div", {},
           h("b", {}, v.type_name || "Getaround car"), h("br"),
-          v.seats ? `${v.seats} seats` : "", v.rent_url ? h("div", {}, h("a", { href: v.rent_url, target: "_blank", rel: "noopener" }, "Open")) : null)));
+          v.seats ? `${v.seats} seats` : "", v.rent_url ? h("div", {}, h("a", { href: v.rent_url, target: "_blank", rel: "noopener" }, "Open")) : null));
       }
       const sr = data.stadtrad || {};
       for (const s of sr.stations || []) {
-        layers["StadtRAD"].addLayer(dot(s.lat, s.lon, "#c62828", 5, h("div", {},
-          h("b", {}, s.name), h("br"), s.vehicles_available != null ? `${s.vehicles_available} bikes` : "")));
+        view.dot("StadtRAD", s.lat, s.lon, "#c62828", 5, h("div", {},
+          h("b", {}, s.name), h("br"), s.vehicles_available != null ? `${s.vehicles_available} bikes` : ""));
       }
       for (const v of sr.vehicles || []) {
-        layers["StadtRAD"].addLayer(dot(v.lat, v.lon, "#c62828", 4, h("div", {}, h("b", {}, "StadtRAD"))));
+        view.dot("StadtRAD", v.lat, v.lon, "#c62828", 4, h("div", {}, h("b", {}, "StadtRAD")));
       }
     }
 
     function select(i) {
       selected = i;
-      optionGroups.forEach((g, j) => {
-        const on = j === i;
-        g.eachLayer((l) => l.setStyle && l.setStyle({ weight: on ? 7 : 3, opacity: on ? 0.95 : 0.35 }));
-        if (on) g.bringToFront();
-      });
+      const n = (planOptions || []).length;
+      for (let j = 0; j < n; j++) view.style(j, j === i);
       side.querySelectorAll(".opt").forEach((el, j) => el.classList.toggle("sel", j === i));
-      if (i != null && optionGroups[i]) map.fitBounds(optionGroups[i].getBounds(), { padding: [30, 30] });
+      if (i != null && i < n) view.fitOption(i);
     }
 
+    let planOptions = [];
     function drawPlan(plan) {
-      layers["Trip options"].clearLayers();
-      optionGroups = [];
+      view.clear("Trip options");
+      view.resetOptions();
+      planOptions = plan ? plan.options : [];
       if (!plan) return;
       plan.options.forEach((opt, i) => {
         const color = COLORS[i % COLORS.length];
-        const g = L.featureGroup();
+        const g = view.option();
         for (const leg of opt.legs) {
-          const walk = leg.category === "walk";
-          L.polyline(legLine(leg), { color, weight: 3, opacity: 0.35, dashArray: walk ? "2 8" : null })
-            .bindTooltip(`${leg.line || leg.category}: ${leg.from_place.name} to ${leg.to_place.name}`).addTo(g);
+          view.line(g, legLine(leg), color, leg.category === "walk",
+            `${leg.line || leg.category}: ${leg.from_place.name} to ${leg.to_place.name}`);
         }
-        g.addTo(layers["Trip options"]);
-        optionGroups.push(g);
       });
       for (const [p, label] of [[plan.origin, "Start"], [plan.destination, "Destination"]]) {
-        L.marker([p.lat, p.lon], { title: label }).bindPopup(`${label}: ${p.name}`).addTo(layers["Trip options"]);
+        view.pin(p.lat, p.lon, label, `${label}: ${p.name}`);
       }
     }
 
@@ -186,6 +287,7 @@
     function drawList(data) {
       side.replaceChildren();
       side.append(h("h2", {}, "Trip options"));
+      if (opts.notice) side.append(h("div", { class: "err" }, opts.notice));
       const errs = Object.entries(data.errors || {}).filter(([, v]) => v);
       for (const [k, v] of errs) side.append(h("div", { class: "err" }, `${k}: ${v}`));
       const plan = data.plan;
@@ -210,15 +312,14 @@
     }
 
     return {
-      map,
+      map: view.map,
       select,
       update(data) {
         drawSharing(data);
         drawPlan(data.plan);
         drawList(data);
         selected = null;
-        const b = layers["Trip options"].getBounds();
-        if (data.plan && b.isValid()) map.fitBounds(b, { padding: [30, 30] });
+        if (data.plan) view.fitTrip();
       },
     };
   }

@@ -152,3 +152,24 @@ async def test_failing_source_keeps_the_others_and_records_error(hass, setup, ap
     api.state["getaround"] = 500
     await d.getaround.async_refresh()
     assert d.getaround.data == good and d.getaround.error
+
+
+async def test_options_store_google_key_and_map_view_picks_provider(hass, setup, hass_client):
+    entry = await setup()
+    body = await (await (await hass_client()).get("/api/hamburg_mobility/map")).json()
+    assert body["map_provider"] == "osm" and "google_maps_api_key" not in body
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"google_maps_api_key": "AIzaTEST"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["google_maps_api_key"] == "AIzaTEST"
+    await hass.async_block_till_done()
+    body = await (await (await hass_client()).get("/api/hamburg_mobility/map")).json()
+    assert body["map_provider"] == "google" and body["google_maps_api_key"] == "AIzaTEST"
+
+    # clearing the field goes back to OSM
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+    body = await (await (await hass_client()).get("/api/hamburg_mobility/map")).json()
+    assert body["map_provider"] == "osm"

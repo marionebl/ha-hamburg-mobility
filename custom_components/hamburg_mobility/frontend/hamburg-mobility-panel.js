@@ -1,11 +1,12 @@
-// Sidebar panel: plain web component, no build step. Leaflet is loaded from unpkg at runtime.
+// Sidebar panel: plain web component, no build step. Leaflet (OSM) or Google Maps is loaded at runtime.
 const BASE = new URL(".", import.meta.url);
 const VERSION = new URL(import.meta.url).search; // cache-busting query set by the integration
 const LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist";
 
-function loadScript(src) {
+function loadScript(src, referrerPolicy) {
   return new Promise((resolve, reject) => {
     const s = document.createElement("script");
+    if (referrerPolicy) s.referrerPolicy = referrerPolicy;
     s.src = src;
     s.onload = resolve;
     s.onerror = () => reject(new Error(`Failed to load ${src}`));
@@ -17,9 +18,29 @@ let libs;
 function loadLibs() {
   libs ||= (async () => {
     if (!globalThis.L) await loadScript(`${LEAFLET}/leaflet.js`);
-    if (!globalThis.HmMap) await loadScript(new URL(`hm-map.js${VERSION}`, BASE).href);
+    await loadHmMap();
   })();
   return libs;
+}
+async function loadHmMap() {
+  if (!globalThis.HmMap) await loadScript(new URL(`hm-map.js${VERSION}`, BASE).href);
+}
+
+// Google checks the key's HTTP referrer restriction; HA's frontend strips the Referer by default,
+// so this script request asks for the origin explicitly.
+let googleLib;
+function loadGoogle(key) {
+  googleLib ||= new Promise((resolve, reject) => {
+    globalThis.__hmGoogleReady = async () => {
+      try {
+        await Promise.all([globalThis.google.maps.importLibrary("maps"), globalThis.google.maps.importLibrary("marker")]);
+        resolve(globalThis.google.maps);
+      } catch (err) { reject(err); }
+    };
+    loadScript(`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=__hmGoogleReady`,
+      "strict-origin-when-cross-origin").catch(() => reject(new Error("script blocked or offline"))); // the URL holds the key
+  });
+  return googleLib;
 }
 
 class HamburgMobilityPanel extends HTMLElement {
@@ -45,28 +66,66 @@ class HamburgMobilityPanel extends HTMLElement {
   set route(_v) {}
 
   async _init() {
-    this._root.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: `${LEAFLET}/leaflet.css` }));
-    const host = document.createElement("div");
-    host.className = "hm-root";
-    host.style.height = "100%";
-    this._root.append(host);
+    this._host = document.createElement("div");
+    this._host.className = "hm-root";
+    this._host.style.height = "100%";
+    this._root.append(this._host);
+    // The first response says which map to use.
+    let data;
     try {
-      await loadLibs();
+      data = await this._hass.callApi("GET", "hamburg_mobility/map");
     } catch (err) {
-      host.textContent = `Could not load the map library (needs internet access in the browser): ${err.message}`;
+      this._host.textContent = `Could not load the map data: ${err.message || err}`;
       return;
     }
-    this._view = globalThis.HmMap.mount(host, globalThis.L, {
-      postFeedback: (body) => this._hass.callApi("POST", "hamburg_mobility/feedback", body),
-    });
-    await this._reload();
+    let notice;
+    if (data.map_provider === "google" && data.google_maps_api_key) {
+      try {
+        const [gm] = await Promise.all([loadGoogle(data.google_maps_api_key), loadHmMap()]);
+        // Google reports a rejected key or referrer here, after the map was created.
+        globalThis.gm_authFailure = async () => {
+          await this._useOsm("Google Maps rejected the API key or referrer; showing OpenStreetMap.");
+          if (this._view) this._view.update(this._data);
+        };
+        this._mount(gm, "google");
+      } catch (err) {
+        notice = `Google Maps did not load (${err.message || err}); showing OpenStreetMap.`;
+      }
+    }
+    this._data = data;
+    if (!this._view) await this._useOsm(notice);
+    if (!this._view) return; // no map library at all; the host shows why
+    this._view.update(data);
     // The service stores a new plan, then fires this event.
     this._unsub = await this._hass.connection.subscribeEvents(() => this._reload(), "hamburg_mobility_plan_updated");
   }
 
+  _mount(lib, provider, notice) {
+    this._host.replaceChildren();
+    this._view = globalThis.HmMap.mount(this._host, lib, {
+      provider, notice,
+      postFeedback: (body) => this._hass.callApi("POST", "hamburg_mobility/feedback", body),
+    });
+  }
+
+  async _useOsm(notice) {
+    try {
+      await loadLibs();
+    } catch (err) {
+      this._host.textContent = `Could not load the map library (needs internet access in the browser): ${err.message}`;
+      return;
+    }
+    if (!this._leafletCss) {
+      this._leafletCss = Object.assign(document.createElement("link"), { rel: "stylesheet", href: `${LEAFLET}/leaflet.css` });
+      this._root.append(this._leafletCss);
+    }
+    this._mount(globalThis.L, "osm", notice);
+  }
+
   async _reload() {
     try {
-      this._view.update(await this._hass.callApi("GET", "hamburg_mobility/map"));
+      this._data = await this._hass.callApi("GET", "hamburg_mobility/map");
+      this._view.update(this._data);
     } catch (err) {
       console.error("hamburg_mobility: map load failed", err);
     }

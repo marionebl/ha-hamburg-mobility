@@ -10,6 +10,7 @@ CONF_STADTRAD_API_KEY = "stadtrad_api_key"
 CONF_CAMBIO_USERNAME = "cambio_username"
 CONF_CAMBIO_PASSWORD = "cambio_password"
 CONF_CAMBIO_PIN = "cambio_pin"
+CONF_GOOGLE_MAPS_API_KEY = "google_maps_api_key"
 
 PANEL_PATH = "hamburg-mobility"
 STATIC_URL = "/hamburg_mobility_static"

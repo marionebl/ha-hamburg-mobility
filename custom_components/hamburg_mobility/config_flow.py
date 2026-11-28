@@ -12,8 +12,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from .const import (
-    CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_STADTRAD_API_KEY,
-    CONF_STADTRAD_CLIENT_ID, CONF_STOPS, DOMAIN,
+    CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_GOOGLE_MAPS_API_KEY,
+    CONF_STADTRAD_API_KEY, CONF_STADTRAD_CLIENT_ID, CONF_STOPS, DOMAIN,
 )
 from .core import CambioAccount, CambioAuthError, CambioError
 
@@ -27,9 +27,11 @@ SCHEMA = vol.Schema({
     vol.Optional(CONF_CAMBIO_USERNAME): _TEXT,
     vol.Optional(CONF_CAMBIO_PASSWORD): _SECRET,
     vol.Optional(CONF_CAMBIO_PIN): _SECRET,
+    vol.Optional(CONF_GOOGLE_MAPS_API_KEY): _SECRET,
 })
 _LOGGER = logging.getLogger(__name__)
 _CAMBIO_KEYS = (CONF_CAMBIO_USERNAME, CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN)
+_CLEARABLE = (*_CAMBIO_KEYS, CONF_GOOGLE_MAPS_API_KEY)
 
 
 async def _validate(hass: HomeAssistant, data: dict[str, Any]) -> tuple[dict[str, str], str]:
@@ -54,9 +56,9 @@ async def _validate(hass: HomeAssistant, data: dict[str, Any]) -> tuple[dict[str
     return errors, detail
 
 
-def _with_cleared_cambio(data: dict[str, Any]) -> dict[str, Any]:
+def _with_cleared_secrets(data: dict[str, Any]) -> dict[str, Any]:
     """Options override the setup data, so an emptied field must be stored as empty, not omitted."""
-    return {**{k: "" for k in _CAMBIO_KEYS}, **data}
+    return {**{k: "" for k in _CLEARABLE}, **data}
 
 
 class HamburgMobilityConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -86,7 +88,7 @@ class HamburgMobilityOptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             errors, detail = await _validate(self.hass, user_input)
             if not errors:
-                return self.async_create_entry(data=_with_cleared_cambio(user_input))
+                return self.async_create_entry(data=_with_cleared_secrets(user_input))
         current = user_input or {**self.config_entry.data, **self.config_entry.options}
         return self.async_show_form(
             step_id="init", errors=errors, description_placeholders={"error_detail": detail},
