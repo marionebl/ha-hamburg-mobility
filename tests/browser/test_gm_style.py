@@ -197,7 +197,7 @@ def test_google_adapter_same_rules(browser):
     colors = lambda: page.evaluate("""() => __g.lines.map((l) => l.o.strokeColor || l.o.icons[0].icon.fillColor)""")
     c = colors()
     assert "#0067b0" in c[:4] and set(c[4:]) == {GREY}
-    assert page.evaluate("__g.markers.filter((m) => m.o.icon && m.o.icon.fillColor === '#fff' && m.o.visible).length") == 1
+    assert page.evaluate("__g.markers.filter((m) => m.o.icon && m.o.icon.fillColor === '#fff' && m.m).length") == 1
     page.evaluate("__g.lines[4].h.click()")
     c = colors()
     assert set(c[:4]) == {GREY} and "#a3d9f0" in c[4:6] and "sel" in _card(page, 1).get_attribute("class")
@@ -273,9 +273,9 @@ def test_leaflet_mode_change_markers(browser):
 
 def test_google_mode_change_markers(browser):
     page = _page(browser, PLAN, google=True)
-    marks = lambda: page.evaluate("""() => __g.markers.filter((m) => m.o.visible && m.o.icon && m.o.icon.url).map((m) => ({
+    marks = lambda: page.evaluate("""() => __g.markers.filter((m) => m.m && m.o.icon && m.o.icon.url).map((m) => ({
         at: [m.o.position.lat, m.o.position.lng], src: m.o.icon.url }))""")
-    plain = lambda: page.evaluate("__g.markers.filter((m) => m.o.visible && m.o.icon && m.o.icon.fillColor === '#fff').map((m) => [m.o.position.lat, m.o.position.lng])")
+    plain = lambda: page.evaluate("__g.markers.filter((m) => m.m && m.o.icon && m.o.icon.fillColor === '#fff').map((m) => [m.o.position.lat, m.o.position.lng])")
     page.evaluate("__g.lines[4].h.click()")  # grey route of option 1 selects it
     m = marks()
     assert len(m) == 1 and plain() == []
@@ -399,7 +399,7 @@ def test_locked_bike_has_a_lock_bike_icon_not_a_text_line_or_warning(browser):
     marks = _leaflet_marks(page)
     assert len(marks["change"]) == 1 and _svg(marks["change"][0]["src"]).count(LOCK_D) == 1
     page = _page(browser, plan, google=True)
-    m = page.evaluate("__g.markers.filter((m) => m.o.visible && m.o.icon && m.o.icon.url).map((m) => m.o.icon.url)")
+    m = page.evaluate("__g.markers.filter((m) => m.m && m.o.icon && m.o.icon.url).map((m) => m.o.icon.url)")
     assert len(m) == 1 and _svg(m[0]).count(LOCK_D) == 1
 
 

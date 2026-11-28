@@ -315,6 +315,7 @@
     setTimeout(() => map.invalidateSize(), 0);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
     const groups = [];
+    const specs = [], live = []; // transfer marker specs and the markers on the map, per option
     return {
       map,
       clear() { trips.clearLayers(); },
@@ -343,27 +344,24 @@
         l.bindTooltip(tip).on("click", () => pick(opt));
         l.addTo(groups[opt]);
       },
-      // White circle at a change of leg; only visible while its option is selected.
-      junction(opt, lat, lon, change) {
-        if (change) {
-          const m = L.marker([lat, lon], { opacity: 0, interactive: false, keyboard: false,
-            icon: L.icon({ iconUrl: change.url, iconSize: [change.w, change.h], iconAnchor: [change.w / 2, change.h / 2] }) });
-          m.hmJunction = true;
-          m.addTo(groups[opt]);
-          return;
-        }
-        const c = L.circleMarker([lat, lon], { radius: 5, color: "#444", weight: 2, fillColor: "#fff", fillOpacity: 0, opacity: 0, interactive: false });
-        c.hmJunction = true;
-        c.addTo(groups[opt]);
-      },
-      resetOptions() { groups.length = 0; },
+      // Transfer markers (white dot, mode-change bubble, label) are only drawn while their option is selected.
+      junction(opt, lat, lon, change) { (specs[opt] ||= []).push({ lat, lon, change }); },
+      resetOptions() { groups.length = 0; specs.length = 0; live.length = 0; },
       style(opt, on) {
-        groups[opt].eachLayer((l) => {
-          if (l.hmJunction && l.setOpacity) l.setOpacity(on ? 1 : 0);
-          else if (l.hmJunction) l.setStyle({ opacity: on ? 1 : 0, fillOpacity: on ? 1 : 0 });
-          else l.setStyle({ color: on ? l.hmColor : GREY, weight: on ? (l.hmDotted ? 6 : 7) : 4, opacity: on ? 1 : 0.9 });
-        });
-        if (on) groups[opt].bringToFront(); // junctions were added last, so they stay on top
+        for (const m of live[opt] || []) groups[opt].removeLayer(m);
+        live[opt] = [];
+        groups[opt].eachLayer((l) => l.setStyle({ color: on ? l.hmColor : GREY, weight: on ? (l.hmDotted ? 6 : 7) : 4, opacity: on ? 1 : 0.9 }));
+        if (!on) return;
+        for (const { lat, lon, change } of specs[opt] || []) {
+          const m = change
+            ? L.marker([lat, lon], { interactive: false, keyboard: false,
+              icon: L.icon({ iconUrl: change.url, iconSize: [change.w, change.h], iconAnchor: [change.w / 2, change.h / 2] }) })
+            : L.circleMarker([lat, lon], { radius: 5, color: "#444", weight: 2, fillColor: "#fff", fillOpacity: 1, interactive: false });
+          m.addTo(groups[opt]);
+          live[opt].push(m);
+        }
+        groups[opt].eachLayer((l) => { if (l.bringToFront && !live[opt].includes(l)) l.bringToFront(); });
+        for (const m of live[opt]) if (m.bringToFront) m.bringToFront();
       },
       fitOption(opt) { map.fitBounds(groups[opt].getBounds(), pad()); },
       fitTrip() {
@@ -384,6 +382,7 @@
     const items = [];
     const pins = {};
     const optionLines = [];
+    const specs = [], live = []; // transfer marker specs and the markers on the map, per option
     const ll = (lat, lon) => ({ lat, lng: lon });
     // Strings become text nodes: InfoWindow would parse a string as HTML.
     const popup = (overlay, content, atClick) => overlay.addListener("click", (e) => {
@@ -393,7 +392,7 @@
     const add = (o) => { items.push(o); o.setMap(map); return o; };
     const bounds = (lines) => {
       const b = new gm.LatLngBounds();
-      for (const l of lines) if (!l.hmJunction) l.getPath().forEach((p) => b.extend(p));
+      for (const l of lines) l.getPath().forEach((p) => b.extend(p));
       return b;
     };
     // Keep the route clear of the floating panel on the right.
@@ -438,18 +437,19 @@
         optionLines[opt].push(l);
         paint(l, false);
       },
-      junction(opt, lat, lon, change) {
-        const icon = change
-          ? { url: change.url, scaledSize: new gm.Size(change.w, change.h), anchor: new gm.Point(change.w / 2, change.h / 2) }
-          : { path: gm.SymbolPath.CIRCLE, scale: 5, fillColor: "#fff", fillOpacity: 1, strokeColor: "#444", strokeWeight: 2 };
-        const m = add(new gm.Marker({ position: ll(lat, lon), visible: false, zIndex: 3, icon }));
-        m.hmJunction = true;
-        optionLines[opt].push(m);
-      },
-      resetOptions() { optionLines.length = 0; },
+      // Transfer markers are only on the map while their option is selected.
+      junction(opt, lat, lon, change) { (specs[opt] ||= []).push({ lat, lon, change }); },
+      resetOptions() { optionLines.length = 0; specs.length = 0; live.length = 0; },
       style(opt, on) {
-        for (const l of optionLines[opt]) {
-          if (l.hmJunction) l.setVisible(on); else { l.hmOn = on; paint(l, on); }
+        for (const m of live[opt] || []) { m.setMap(null); items.splice(items.indexOf(m), 1); }
+        live[opt] = [];
+        for (const l of optionLines[opt]) { l.hmOn = on; paint(l, on); }
+        if (!on) return;
+        for (const { lat, lon, change } of specs[opt] || []) {
+          const icon = change
+            ? { url: change.url, scaledSize: new gm.Size(change.w, change.h), anchor: new gm.Point(change.w / 2, change.h / 2) }
+            : { path: gm.SymbolPath.CIRCLE, scale: 5, fillColor: "#fff", fillOpacity: 1, strokeColor: "#444", strokeWeight: 2 };
+          live[opt].push(add(new gm.Marker({ position: ll(lat, lon), zIndex: 3, icon })));
         }
       },
       fitOption(opt) { fit(bounds(optionLines[opt])); },

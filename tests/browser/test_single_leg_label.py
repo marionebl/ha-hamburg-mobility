@@ -38,7 +38,7 @@ def test_multi_leg_option_has_no_label_and_the_label_follows_the_selection(brows
 
 def test_google_label(browser):
     page = _page(browser, _plan(), google=True)
-    urls = lambda: page.evaluate("__g.markers.filter((m) => m.o.visible && m.o.icon && m.o.icon.url).map((m) => m.o.icon.url)")
+    urls = lambda: page.evaluate("__g.markers.filter((m) => m.m && m.o.icon && m.o.icon.url).map((m) => m.o.icon.url)")
     u = urls()
     assert len(u) == 1 and BIKE_D in unquote(u[0].split(",", 1)[1])
     page.evaluate("__g.lines[2].h.click()")  # grey route of option 1 selects it
