@@ -122,6 +122,15 @@ cambio_availability:
       description: "Return time. Naive times are Europe/Berlin."
       selector:
         datetime:
+    limit:
+      name: Limit
+      description: "Number of proposals to return, nearest first when a location is given (default 10). total_proposals has the full count."
+      example: 10
+      selector:
+        number:
+          min: 1
+          max: 50
+          mode: box
     max_deviation_minutes:
       description: "How far Cambio may shift the booking period to find a car (0 = exactly as requested, default 30)."
       selector:

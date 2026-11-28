@@ -65,6 +65,8 @@
     const map = L.map(mapEl).setView([53.5511, 9.9937], 11);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, attribution: "&copy; OpenStreetMap contributors",
+      // OSM blocks tile requests without a Referer; the HA frontend's policy strips it.
+      referrerPolicy: "strict-origin-when-cross-origin",
     }).addTo(map);
     const layers = {
       "Cambio stations": L.layerGroup().addTo(map),

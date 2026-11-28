@@ -156,6 +156,17 @@ async def test_availability_by_profile_returns_proposals_and_books_nothing(hass,
     assert not any("proposal" in str(u) and "confirm" in str(u) for _, u in account_calls(api))
 
 
+async def test_availability_sorts_nearest_first_and_limits(hass, setup, call, api):
+    await setup(dict(CREDS))
+    mock_login(api)
+    far, near, mid = proposal("far", 53.60, 10.10), proposal("near", 53.5777, 9.9764), proposal("mid", 53.59, 9.99)
+    api.post(REQUEST, payload={"data": {"bookingProposals": [far, near, mid]}})
+    res = await call("cambio_availability", location="53.5776,9.9763", profile="alone",
+                     begin="2026-12-05T08:00:00", end="2026-12-05T18:00:00", limit=2)
+    assert [p["id"] for p in res["proposals"]] == ["near", "mid"] and res["total_proposals"] == 3
+    assert res["proposals"][0]["distance_m"] < res["proposals"][1]["distance_m"]
+
+
 async def test_availability_unknown_class_and_bad_window(hass, setup, call, api):
     await setup(dict(CREDS))
     with pytest.raises(ServiceValidationError, match="Unknown vehicle class"):

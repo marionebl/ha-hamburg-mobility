@@ -59,6 +59,7 @@ CAMBIO_AVAILABILITY_SCHEMA = vol.Schema({
     vol.Required("begin"): cv.datetime,
     vol.Required("end"): cv.datetime,
     vol.Optional("max_deviation_minutes", default=30): vol.All(vol.Coerce(int), vol.Range(min=0, max=240)),
+    vol.Optional("limit", default=10): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
 })
 CAMBIO_BOOK_SCHEMA = vol.Schema({
     vol.Required("proposal_id"): cv.string,
@@ -299,10 +300,16 @@ async def _cambio_availability(call: ServiceCall) -> ServiceResponse:
     proposals = await _cambio_call(account.check_availability(
         class_id, begin, end, station_id=station_id, center=(loc[0], loc[1]) if where else None,
         max_deviation=deviation))
+    items = [x.to_dict() for x in proposals]
+    if where:  # Cambio proposes stations across the city; nearest first keeps the answer readable
+        for item in items:
+            item["distance_m"] = round(haversine_m(where["lat"], where["lon"], item["lat"], item["lon"]))
+        items.sort(key=lambda i: i["distance_m"])
     return {
         "query": {"station_id": station_id, "location": where, "vehicle_class_id": class_id,
                   "begin": begin.isoformat(), "end": end.isoformat(), "max_deviation": deviation},
-        "proposals": [x.to_dict() for x in proposals],
+        "total_proposals": len(items),
+        "proposals": items[:p["limit"]],
         "note": "Proposals book nothing. Booking costs money: show the user the exact proposal and call "
                 "cambio_book only after they agreed to it.",
     }
