@@ -11,6 +11,27 @@ from hm_core.planner import _select
 from hm_core.rules import BERLIN
 from test_planner import SAT, api, session  # noqa: F401  (fixtures)
 
+ROUTED = {"geometry": [[53.1, 9.1], [53.2, 9.2], [53.3, 9.3]], "distance_m": 3000.0, "duration_s": 900}
+
+
+@pytest.fixture(autouse=True)
+def short_cycle_routes(monkeypatch):
+    """The recorded BIKE answer is a 50 min trip; StadtRAD rides get a short routed leg instead."""
+    from hm_core.transitous import TransitousClient
+    orig = TransitousClient.plan
+
+    async def plan(self, origin, *a, **kw):
+        res = await orig(self, origin, *a, **kw)
+        if origin.name.endswith("Rack"):
+            for legs in res.direct:
+                for l in legs:
+                    for k, v in ROUTED.items():
+                        setattr(l, k, v)
+        return res
+
+    monkeypatch.setattr(TransitousClient, "plan", plan)
+
+
 plan_trip_result = functools.partial(_plan_trip_result, max_options=None)
 
 ORIGIN = (53.5776, 9.9763)
@@ -157,3 +178,83 @@ async def test_transit_siblings_never_start_before_when(session, api):
     when = datetime(2026, 12, 1, 7, 34, tzinfo=BERLIN)
     for o in (await _bt(session, when=when)).get("stadtrad_transit", []):
         assert o.start >= when
+
+
+# --- cycle routing of the StadtRAD rides ---------------------------------------------------------
+
+from hm_core.planner import _route_stadtrad  # noqa: E402
+from hm_core.transitous import TransitousClient, TransitousError  # noqa: E402
+
+
+def _bike_calls(api):
+    return [c for c in api.calls if c["directModes"] == "BIKE" and c.get("transitModes") == ""]
+
+
+def _rides(o):
+    return [l for l in o.legs if l.category == "bike"]
+
+
+async def test_selected_transit_sibling_gets_routed_rides(session, api):
+    by = await _bt(session)
+    sib = by["stadtrad_transit"][0]
+    for ride in _rides(sib):
+        assert ride.geometry == ROUTED["geometry"] and ride.distance_m == ROUTED["distance_m"]
+        assert ride.duration_s == ROUTED["duration_s"] and ride.end - ride.start == timedelta(minutes=15)
+    assert len(_bike_calls(api)) == 1 + 2  # the bike strategy plus one call per distinct station pair
+
+
+async def test_routed_sibling_is_rechained_around_the_transit_legs(session, api):
+    by = await _bt(session)
+    sib = by["stadtrad_transit"][0]
+    ride_in = sib.legs[1]
+    assert ride_in.duration_s == ROUTED["duration_s"]
+    assert all(a.end == b.start for a, b in zip(sib.legs, sib.legs[1:]))
+    transit = [l for l in sib.legs if l.category == "s_bahn"]
+    assert any(l.start == t.start for l in transit for o in by["bike_transit"]
+               for t in o.legs if t.category == "s_bahn")  # the rail legs keep their times
+    assert sib.start == sib.legs[0].start and sib.end == sib.legs[-1].end
+    assert sib.duration_s == int((sib.end - sib.start).total_seconds())
+    assert sib.start >= TUE_PEAK
+
+
+def _two_rides(n):
+    legs = []
+    for i in (2 * n, 2 * n + 1):
+        a, b = Place(f"A{i}", 53.58, 9.97), Place(f"B{i}", 53.57, 9.96)
+        legs.append(Leg("BIKE", "bike", T0, T0 + timedelta(minutes=5), 300, 900.0, a, b, bike_kind="stadtrad"))
+    anchor = Leg("CAR", "car", T0 + timedelta(minutes=5), T0 + timedelta(minutes=30), 1500, 9000.0, P, P)
+    return [legs[0], legs[1], anchor]
+
+
+async def test_ride_routing_is_cached_and_capped_at_four(session, api):
+    opts = []
+    for n in range(3):  # six distinct pairs
+        opts.append(_opt(f"o{n}", "car_share", "stadtrad", [("walk", 1)]))
+        opts[-1].legs = _two_rides(n)
+    opts.append(_opt("dup", "car_share", "stadtrad", [("walk", 1)]))
+    opts[-1].legs = _two_rides(0)  # same pairs as o0: free
+    await _route_stadtrad(TransitousClient(session), opts, T0, True)
+    assert len(_bike_calls(api)) == 4
+
+
+async def test_routing_error_keeps_the_estimate(session, api, monkeypatch):
+    orig_plan = TransitousClient.plan
+
+    async def plan(self, origin, *a, **kw):
+        if origin.name.endswith("Rack"):
+            raise TransitousError("boom")
+        return await orig_plan(self, origin, *a, **kw)
+
+    monkeypatch.setattr(TransitousClient, "plan", plan)
+    by = await _bt(session)
+    sib = by["stadtrad_transit"][0]
+    assert all(len(r.geometry) == 2 for r in _rides(sib))  # straight-line estimate
+    assert [l.category for l in sib.legs] == ["walk", "bike", "walk", "s_bahn", "walk", "bike", "walk"]
+    assert not any("boom" in n for n in (await plan_trip_result(
+        session, "Hoheluftbrücke", "Blankenese", TUE_PEAK, False, "alone", stadtrad=BT_ALL)).notes)
+
+
+async def test_plan_calls_stay_within_base_plus_four_routes(session, api):
+    api.state["cambio"] = SMALL
+    await _plan_trip_result(session, ORIGIN, "Blankenese", TUE_PEAK, False, "alone", stadtrad=BT_ALL + STATIONS)
+    assert len(api.calls) <= 4 + 4

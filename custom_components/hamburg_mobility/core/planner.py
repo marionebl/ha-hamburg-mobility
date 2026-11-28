@@ -44,6 +44,7 @@ _SHORT_BIKE_M = 1200  # an own-bike leg this short is walked when no StadtRAD st
 T_ZERO = datetime(2000, 1, 1, tzinfo=BERLIN)
 _STATION_NOTE = "Cambio is station-based: the car returns to this station"
 STADTRAD_ORIGIN_M = 1000  # max walk to the StadtRAD station where the ride starts
+MAX_RIDE_ROUTES = 4  # Transitous bike-route calls per plan, for the shown options only
 STADTRAD_CAMBIO_M = 500  # max distance from the drop-off station to the Cambio station
 
 
@@ -527,11 +528,80 @@ async def plan_trip_result(
     seen: set = set()  # MOTIS returns the same trip more than once when pages overlap
     options = [o for o in options if (k := (o.strategy, o.summary, o.start)) not in seen and not seen.add(k)]
     options = _select(options, when, arrive_by, notes, max_options)
+    if any(_is_ride(l) for o in options for l in o.legs):
+        options = await _route_stadtrad(client, options, when, arrive_by)
     if trip_m < CAR_MIN_TRIP_M:
         notes.append(f"car_share: skipped, trip under {CAR_MIN_TRIP_M / 1000:.0f} km")
     for i, opt in enumerate(options, 1):
         opt.id = f"{opt.strategy}-{i}"
     return TripResult(options, o, d, notes, return_at)
+
+
+def _is_ride(leg: Leg) -> bool:
+    return leg.category == "bike" and leg.bike_kind == "stadtrad" and not leg.carries_bike
+
+
+async def _route_ride(client: TransitousClient, leg: Leg) -> Leg | None:
+    try:
+        res = await client.plan(leg.from_place, leg.to_place, leg.start, transit=False, direct_modes="BIKE",
+                                max_direct_s=_BIKE_MAX_DIRECT_S)
+    except (TransitousError, aiohttp.ClientError, asyncio.TimeoutError):
+        return None  # the estimate stays
+    return next((l for legs in res.direct[:1] for l in legs if l.category == "bike"), None)
+
+
+def _rechain(opt: Option, when: datetime, arrive_by: bool) -> Option | None:
+    """Re-place the access legs around the fixed anchor (car or transit legs); None if the option
+    now breaks the time window and cannot be shifted."""
+    legs = opt.legs
+    fixed = [i for i, l in enumerate(legs) if l.category != "walk" and not _is_ride(l)]
+    a, b = fixed[0], fixed[-1]
+    t = legs[a].start
+    for l in reversed(legs[:a]):
+        _shift(l, t - timedelta(seconds=l.duration_s))
+        t = l.start
+    t = legs[b].end
+    for l in legs[b + 1:]:
+        _shift(l, t)
+        t = l.end
+    if not arrive_by and legs[0].start < when:
+        if opt.strategy != "car_share":  # transit legs have fixed times
+            return None
+        late = when - legs[0].start
+        for l in legs:
+            _shift(l, l.start + late)
+    if arrive_by and legs[-1].end > when:
+        return None
+    opt.start, opt.end = legs[0].start, legs[-1].end
+    opt.duration_s = int((opt.end - opt.start).total_seconds())
+    opt.summary = _summary(legs, opt.duration_s, opt.transfers)
+    return opt
+
+
+async def _route_stadtrad(client: TransitousClient, options: list[Option], when: datetime,
+                          arrive_by: bool) -> list[Option]:
+    """Replace the estimated StadtRAD rides of the shown options by cycle routes."""
+    keys: dict[tuple, Leg] = {}
+    for opt in options:
+        for leg in opt.legs:
+            if _is_ride(leg):
+                keys.setdefault((leg.from_place.name, leg.to_place.name), leg)
+    todo = list(keys.items())[:MAX_RIDE_ROUTES]
+    routed = dict(zip((k for k, _ in todo), await asyncio.gather(*(_route_ride(client, l) for _, l in todo))))
+    out = []
+    for opt in options:
+        rides = [l for l in opt.legs if _is_ride(l)]
+        done = False
+        for leg in rides:
+            if r := routed.get((leg.from_place.name, leg.to_place.name)):
+                leg.geometry, leg.distance_m, leg.duration_s = r.geometry, r.distance_m, r.duration_s
+                leg.end = leg.start + timedelta(seconds=leg.duration_s)
+                done = True
+        if done:
+            opt = _rechain(opt, when, arrive_by)
+        if opt:
+            out.append(opt)
+    return out
 
 
 def _cambio_return(leave: datetime, o: Place, d: Place) -> datetime:
