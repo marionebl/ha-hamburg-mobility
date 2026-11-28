@@ -38,7 +38,7 @@ Source: HVV Gemeinschaftstarif Teil A, section 11, valid from 2026-01-01.
 
 - Bikes are not allowed on U-Bahn, S-Bahn and A-Bahn Mon-Fri 06:00-09:00 and 16:00-18:00, including waiting on the platform. Exempt: weekends, public holidays in Hamburg, 24 and 31 December, Hamburg summer school holidays (known for 2026 to 2028).
 - Cargo bikes and trailers are excluded from all HVV vehicles.
-- Warnings: bus bike capacity (2), hvv Fahrradkarte on regional trains, marked spots on ferries, reservation on long-distance trains, booster seat in cars.
+- Warnings: bus bike capacity (2), hvv Fahrradkarte on regional trains, marked spots on ferries, reservation on long-distance trains.
 
 Travel parties (`profile`): `alone` (1 adult, bike), `adult_child` (1 adult, 1 booster child, bike), `adult_two_children` (1 adult, 1 booster child, 1 child needing an own seat, bike), `two_adults` (2 adults, 2 bikes), `family` (2 adults, 1 booster child, 1 child needing an own seat, cargo bike).
 
@@ -63,7 +63,7 @@ data:
   return_at: "2026-12-05 18:00:00"  # optional: when the Cambio car comes back; see Cambio account
 ```
 
-Response: `origin`, `destination` (`name`, `lat`, `lon`), `notes` (why a strategy gave nothing), `options` (id, strategy `transit|bike|bike_transit|car_share`, `legs`, `start`, `end`, `duration_s`, `transfers`, `violations`, `warnings`, `summary`, `score`; best first, options with violations last), `bike_rule` (`restricted`, `reason`, `at`), `past_feedback` (see below), `map_path` (`/hamburg-mobility`). The full result is kept for the map and the event `hamburg_mobility_plan_updated` is fired.
+Response: `origin`, `destination` (`name`, `lat`, `lon`), `notes` (why a strategy gave nothing), `options` (id, strategy `transit|bike|bike_transit|car_share`, `legs`, `start`, `end`, `duration_s`, `transfers`, `violations`, `warnings`, `summary`, `score`; the best four: always the fastest, a bike-only trip if it takes at most 90 min, the rest by preference bike > train/bus > car with fewer legs first; options that break a rule are left out and counted in `notes`), `cambio_return_at` (end of the checked Cambio window), `bike_rule` (`restricted`, `reason`, `at`), `past_feedback` (see below), `map_path` (`/hamburg-mobility`). The full result is kept for the map and the event `hamburg_mobility_plan_updated` is fired.
 
 ### `hamburg_mobility.trip_feedback` and `feedback_list`
 
