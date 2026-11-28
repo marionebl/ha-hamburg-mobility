@@ -31,6 +31,7 @@ PLAN_SCHEMA = vol.Schema({
     vol.Optional("profile", default="alone"): vol.In(list(PROFILES)),
     vol.Optional("include_geometry", default=False): cv.boolean,
     vol.Optional("return_at"): cv.datetime,
+    vol.Optional("return_leave_at"): cv.datetime,
 })
 SHARING_SCHEMA = vol.Schema({
     vol.Optional("location"): cv.string,
@@ -106,7 +107,8 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
         result = await plan_trip_result(
             async_get_clientsession(hass), _place(hass, p.get("origin")), _place(hass, p["destination"]),
             when, p["arrive_by"], p["profile"], entry_contact(entry), return_at, d.cambio_account,
-            google_server_key(entry))
+            google_server_key(entry),
+            return_leave_at=_berlin(p["return_leave_at"]) if p.get("return_leave_at") else None)
     except ValueError as err:  # place not found
         raise ServiceValidationError(str(err)) from err
     except _NETWORK_ERRORS as err:
@@ -124,6 +126,7 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
     return {
         "origin": full["origin"], "destination": full["destination"], "notes": full["notes"],
         "options": options,
+        "cambio_return_at": full["cambio_return_at"],
         "past_feedback": d.feedback.past_for(d.last_plan),
         "bike_rule": {"restricted": restricted, "reason": reason, "at": when.isoformat()},
         "map_path": f"/{PANEL_PATH}",

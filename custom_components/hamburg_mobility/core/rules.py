@@ -85,14 +85,7 @@ def check_option(option: Option, profile: Profile) -> tuple[list[RuleResult], li
             RuleResult(rule_id, severity, i, msg)  # type: ignore[arg-type]
         )
 
-    booster_told = False
     for i, leg in enumerate(option.legs):
-        # A warning with its own id, not dropped: the parent must know there is only one booster.
-        # Parties needing an own seat get that in the variant's provider note instead.
-        if leg.category == "car" and profile.booster_children > 0 and not booster_told \
-                and profile.own_seats_needed == 0:
-            booster_told = True
-            add("warning", "car_booster_provided", i, "Cambio provides one booster seat")
         if leg.category not in TRANSIT_CATEGORIES or not leg.carries_bike:
             continue
         label = f"{leg.line or leg.category}"

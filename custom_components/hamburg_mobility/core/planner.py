@@ -22,7 +22,12 @@ _GOOGLE_NOTE = "Google Routes, with traffic"
 CAR_RADIUS_M = 3000
 # Below this straight-line distance, booking, unlocking and parking cost more than the drive saves.
 CAR_MIN_TRIP_M = 5000
-MAX_PER_STRATEGY = 3
+MAX_OPTIONS = 4
+BIKE_ONLY_MAX_S = 90 * 60
+# The user's mode preference (bike > train/bus > car), as minutes added to the arrival offset.
+_MODE_PENALTY_S = {"bike": 0, "bike_transit": 5 * 60, "transit": 5 * 60, "car_share": 15 * 60}
+_LEG_PENALTY_S = 4 * 60  # per extra leg: fewer legs are preferred
+_SHORT_LEG_S = 120  # walks under 2 min (platform changes) do not count as a leg
 # Access legs to the car station are estimated, not routed: this keeps a trip at
 # 4 Transitous plan calls (transit, bike, bike_transit, car).
 _DETOUR = 1.3
@@ -43,6 +48,7 @@ class TripResult(_Serializable):
     origin: Place
     destination: Place
     notes: list[str] = field(default_factory=list)  # why a strategy gave nothing, errors
+    cambio_return_at: datetime | None = None  # end of the Cambio window that was checked
 
 
 async def _resolve(client: TransitousClient, place: str | Place | tuple[float, float],
@@ -349,10 +355,6 @@ async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
             legs = [_estimate_leg(o, station, car.start - timedelta(seconds=walk_s), profile, use_bike), car]
         opt = _make_option("car_share", legs, profile)
         opt.variant, opt.availability = variant, availability
-        if CLASS_PROFILES.get(cls_name, _UNKNOWN_CLASS).small_trunk and profile.party_size >= 3:
-            opt.warnings.append(RuleResult(
-                "car_small_trunk", "warning", len(legs) - 1,
-                f"{cls_name} has a small trunk: little room for luggage next to an own child seat"))
         if pickup:
             a = legs[0]
             how = "bikes" if a.category == "bike" else "walks"
@@ -372,8 +374,10 @@ async def plan_trip_result(
     destination: str | Place | tuple[float, float], when: datetime, arrive_by: bool = False,
     profile: Profile | str = "alone", contact: str | None = None,
     return_at: datetime | None = None, cambio: CambioAccount | None = None,
-    google_key: str | None = None,
+    google_key: str | None = None, max_options: int | None = MAX_OPTIONS,
+    return_leave_at: datetime | None = None,
 ) -> TripResult:
+    """max_options=None returns every option, rule breakers ranked last (used by tests of the strategies)."""
     profile = PROFILES[profile] if isinstance(profile, str) else profile
     when = when.replace(tzinfo=BERLIN) if when.tzinfo is None else when
     if return_at is not None and return_at.tzinfo is None:
@@ -381,6 +385,8 @@ async def plan_trip_result(
     client = TransitousClient(session, contact)
     google = GoogleClient(session, google_key) if google_key else None
     o, d = await asyncio.gather(_resolve(client, origin, google), _resolve(client, destination, google))
+    if return_at is None and return_leave_at is not None:
+        return_at = _cambio_return(return_leave_at, o, d)
 
     has_bike = profile.bike != "none"
     tasks: dict[str, object] = {"transit": _transit(client, o, d, when, arrive_by, profile)}
@@ -411,25 +417,53 @@ async def plan_trip_result(
                 notes.append(f"{name}: no connection found")
             options += res
 
-    for opt in options:
-        # lower is better; a violation outweighs any time difference, transfers only break ties
-        offset = (when - opt.start) if arrive_by else (opt.end - when)
-        opt.score = (1e9 if opt.violations else 0.0) + offset.total_seconds() + opt.transfers / 1000
-    options.sort(key=lambda x: x.score)
     seen: set = set()  # MOTIS returns the same trip more than once when pages overlap
     options = [o for o in options if (k := (o.strategy, o.summary, o.start)) not in seen and not seen.add(k)]
-    per: dict[str, int] = {}  # the best few per strategy keep an LLM response readable
-    capped = []
-    for opt in options:
-        per[opt.strategy] = per.get(opt.strategy, 0) + 1
-        if per[opt.strategy] <= MAX_PER_STRATEGY:
-            capped.append(opt)
-    options = capped
+    options = _select(options, when, arrive_by, notes, max_options)
     if trip_m < CAR_MIN_TRIP_M:
         notes.append(f"car_share: skipped, trip under {CAR_MIN_TRIP_M / 1000:.0f} km")
     for i, opt in enumerate(options, 1):
         opt.id = f"{opt.strategy}-{i}"
-    return TripResult(options, o, d, notes)
+    return TripResult(options, o, d, notes, return_at)
+
+
+def _cambio_return(leave: datetime, o: Place, d: Place) -> datetime:
+    """The car must be back at the station: leave time + estimated drive back + 15 min, up to the quarter hour."""
+    leave = leave.replace(tzinfo=BERLIN) if leave.tzinfo is None else leave
+    back = leave + timedelta(seconds=haversine_m(o.lat, o.lon, d.lat, d.lon) * _DETOUR / _CAR_MPS + 15 * 60)
+    q = back.replace(second=0, microsecond=0)
+    return q + timedelta(minutes=(-q.minute) % 15) if q < back or q.minute % 15 else q
+
+
+def _select(options: list[Option], when: datetime, arrive_by: bool, notes: list[str],
+            max_options: int | None = MAX_OPTIONS) -> list[Option]:
+    """The best MAX_OPTIONS: always the fastest, a bike-only trip if it takes at most 90 min,
+    the rest by preference score. Options that break a rule are dropped (counted in notes)."""
+    def offset(o: Option) -> float:  # lower = arrives earlier (or leaves later for arrive-by)
+        return ((when - o.start) if arrive_by else (o.end - when)).total_seconds()
+
+    for o in options:
+        legs = sum(1 for leg in o.legs if leg.duration_s >= _SHORT_LEG_S)
+        o.score = offset(o) + _MODE_PENALTY_S.get(o.strategy, 0) + _LEG_PENALTY_S * max(0, legs - 1)
+    broken = [o for o in options if o.violations]
+    valid = sorted((o for o in options if not o.violations), key=lambda o: o.score)
+    if max_options is None:
+        return valid + sorted(broken, key=lambda o: o.score)
+    if broken:
+        notes.append(f"{len(broken)} option(s) dropped because they break a rule "
+                     f"({', '.join(sorted({v.rule_id for o in broken for v in o.violations}))})")
+    if not valid:
+        return []
+    picked = [min(valid, key=offset)]
+    bike = [o for o in valid if o.strategy == "bike" and o.duration_s <= BIKE_ONLY_MAX_S]
+    if bike and bike[0] not in picked:
+        picked.append(bike[0])
+    for o in valid:
+        if len(picked) >= max_options:
+            break
+        if o not in picked:
+            picked.append(o)
+    return sorted(picked, key=lambda o: o.score)
 
 
 async def plan_trip(session, origin, destination, when, arrive_by=False, profile="alone",

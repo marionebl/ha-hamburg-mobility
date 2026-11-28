@@ -54,8 +54,10 @@ async def test_tuesday_peak_hours_violation_and_saturday_none(hass, setup, call,
     await setup()
     res = await call("plan_trip", origin="Hoheluftbrücke", destination="Blankenese",
                      when="2026-12-01T07:30:00", profile="alone")
-    bt = [o for o in res["options"] if o["strategy"] == "bike_transit"]
-    assert bt and "bike_peak_hours" in [v["rule_id"] for v in bt[0]["violations"]]
+    # The top four leave out options that break a rule and say so in the notes.
+    assert not [o for o in res["options"] if o["violations"]]
+    assert any("bike_peak_hours" in n for n in res["notes"])
+    assert len(res["options"]) <= 4
     assert res["bike_rule"]["restricted"] is True
 
     api.state["date"] = "2026-12-05"

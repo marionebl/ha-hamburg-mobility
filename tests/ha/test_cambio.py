@@ -1,4 +1,5 @@
 """Cambio account: config/options flow, services and the confirm guards."""
+import functools
 import re
 
 import pytest
@@ -6,6 +7,9 @@ from yarl import URL
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+
+from custom_components.hamburg_mobility import services
+from custom_components.hamburg_mobility.core import planner
 
 from custom_components.hamburg_mobility.const import DOMAIN
 
@@ -184,7 +188,9 @@ async def test_cambio_login_failure_surfaces_as_error_without_credentials(hass, 
     assert "pw" not in str(err.value)
 
 
-async def test_plan_trip_with_return_at_checks_availability(hass, setup, call, api):
+async def test_plan_trip_with_return_at_checks_availability(hass, setup, call, api, monkeypatch):
+    # The car is not in the top four for this trip, so this test sees every option.
+    monkeypatch.setattr(services, "plan_trip_result", functools.partial(planner.plan_trip_result, max_options=None))
     await setup(dict(CREDS))
     mock_login(api)
     api.post(REQUEST, payload={"data": {"bookingProposals": [proposal()]}})
@@ -197,3 +203,12 @@ async def test_plan_trip_with_return_at_checks_availability(hass, setup, call, a
                      when="2026-12-05T07:30:00", profile="alone")
     (car,) = [o for o in res["options"] if o["strategy"] == "car_share"]
     assert car["availability"] == {"checked": False, "reason": "give return_at to check Cambio availability"}
+
+
+async def test_plan_trip_return_leave_at_gives_cambio_return_at(hass, setup, call, api):
+    await setup(dict(CREDS))
+    mock_login(api)
+    api.post(REQUEST, payload={"data": {"bookingProposals": [proposal()]}})
+    res = await call("plan_trip", origin="Hoheluftbrücke", destination="Blankenese",
+                     when="2026-12-05T07:30:00", profile="alone", return_leave_at="2026-12-05T17:00:00")
+    assert res["cambio_return_at"] == "2026-12-05T17:45:00+01:00"

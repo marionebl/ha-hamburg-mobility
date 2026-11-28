@@ -1,5 +1,5 @@
 plan_trip:
-  description: "Plan a multimodal trip in Hamburg and return ranked options: public transport (HVV, via Transitous), own bike, bike plus transit, and Cambio car sharing. Each option has times, duration, transfers, a one-line summary, and rule problems: violations (the option is not allowed, e.g. bike on U-/S-Bahn in peak hours, cargo bike on any HVV vehicle) and warnings (check something, e.g. a child seat). Options with violations are ranked last. The trip is also shown on the Mobility map panel (map_path). past_feedback holds the user's earlier comments on similar options; take them into account when you rank and present options."
+  description: "Plan a multimodal trip in Hamburg and return ranked options: public transport (HVV, via Transitous), own bike, bike plus transit, and Cambio car sharing. Each option has times, duration, transfers, a one-line summary, and rule problems: violations (the option is not allowed, e.g. bike on U-/S-Bahn in peak hours, cargo bike on any HVV vehicle) and warnings (check something, e.g. a child seat). Only the best four options are returned: always the fastest, a bike-only trip if it takes at most 90 min, the rest by preference (bike, then train or bus, then car; fewer legs). Options that break a rule are left out and counted in notes. The trip is also shown on the Mobility map panel (map_path). past_feedback holds the user's earlier comments on similar options; take them into account when you rank and present options."
   fields:
     origin:
       example: "Hoheluftbrücke"
@@ -36,6 +36,10 @@ plan_trip:
         boolean:
     return_at:
       description: "When the car is returned to its Cambio station. With a Cambio account configured, the car_share option is then checked against live availability for the window from pickup to this time (option.availability). Without it, availability is not checked."
+      selector:
+        datetime:
+    return_leave_at:
+      description: "When the party leaves the destination for the return trip. Sets the Cambio return time (leave time + estimated drive back + 15 min, rounded up to the quarter hour) if return_at is not given. The response has it as cambio_return_at."
       selector:
         datetime:
 sharing_nearby:

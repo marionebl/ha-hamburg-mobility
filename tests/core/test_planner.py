@@ -5,8 +5,13 @@ from datetime import datetime
 import aiohttp
 import pytest
 from aioresponses import CallbackResult, aioresponses
-from hm_core import PROFILES, plan_trip, plan_trip_result
+import functools
+
+from hm_core import PROFILES, plan_trip, plan_trip_result as _plan_trip_result
 from hm_core.rules import BERLIN
+
+# These tests check the strategies and rules, so they see every option, not the top four.
+plan_trip_result = functools.partial(_plan_trip_result, max_options=None)
 
 GEO = re.compile(r"https://api\.transitous\.org/api/v1/geocode.*")
 PLAN = re.compile(r"https://api\.transitous\.org/api/v6/plan.*")
@@ -110,12 +115,12 @@ async def test_cargo_bike_family_parks_cargo_bike_at_station_when_no_van_has_sea
     assert car.violations == []
 
 
-async def test_car_share_for_adult_child_has_station_note_and_booster_info(session, api):
+async def test_car_share_for_adult_child_has_station_note(session, api):
     res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "adult_child")
     (car,) = [o for o in res.options if o.strategy == "car_share"]
     assert [l.category for l in car.legs] == ["bike", "car"]
     assert "returns to this station" in car.legs[1].provider_note
-    assert [w.rule_id for w in car.warnings] == ["car_booster_provided"]
+    assert car.warnings == []
     assert car.variant == "direct" and "own child seat" not in car.legs[1].provider_note
     assert car.legs[0].end == car.legs[1].start
     assert car.violations == []
@@ -186,12 +191,6 @@ async def test_short_trip_has_no_car_share_and_a_note(session, api):
     assert any(n.startswith("car_share: skipped") for n in res.notes)
 
 
-async def test_at_most_three_options_per_strategy(session, api):
-    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone")
-    counts: dict[str, int] = {}
-    for o in res.options:
-        counts[o.strategy] = counts.get(o.strategy, 0) + 1
-    assert counts and max(counts.values()) <= 3
 
 
 # --- Cambio availability (account) ---------------------------------------------------------
@@ -347,11 +346,33 @@ async def test_pickup_availability_period_starts_at_the_adults_pickup(session, a
     assert len(api.calls) <= 4
 
 
-async def test_family_in_small_car_gets_small_trunk_warning(session, api):
+async def test_family_in_small_car_gets_no_trunk_hint(session, api):
     api.state["cambio"] = [{"id": "x", "name": "Small only", "vehicleCount": 1,
                             "geoposition": {"latitude": 53.5826, "longitude": 9.9766},
                             "vehicleClasses": [{"id": "1", "displayName": "S Kleinwagen"}]}]
     res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "family")
     cars = [o for o in res.options if o.strategy == "car_share"]
     assert cars, "a 5-seat small car must be offered to a family of four"
-    assert all("car_small_trunk" in [w.rule_id for w in o.warnings] for o in cars)
+    assert all(o.warnings == [] for o in cars)
+
+
+async def test_return_leave_at_sets_the_cambio_window(session, api):
+    _proposals(api, _at(proposal("near"), "Near", 53.5800, 9.9770))
+    acc = CambioAccount(session, "me@example.com", "pw")
+    leave = datetime(2026, 12, 5, 17, 0, tzinfo=BERLIN)
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone",
+                                 cambio=acc, return_leave_at=leave)
+    # leave + drive back (straight line x1.3 at 11 m/s, Blankenese to Hoheluft about 24 min) + 15 min,
+    # rounded up to the quarter hour
+    assert res.cambio_return_at == datetime(2026, 12, 5, 17, 45, tzinfo=BERLIN)
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    assert car.availability["checked"] is True
+    body = [c.kwargs["json"] for k, cs in api.requests.items() if "bookingRequest" in str(k[1]) for c in cs][0]
+    assert "17:45" in json.dumps(body)
+    assert res.to_dict()["cambio_return_at"] == "2026-12-05T17:45:00+01:00"
+
+
+async def test_explicit_return_at_wins_over_return_leave_at(session, api):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone",
+                                 return_at=RETURN, return_leave_at=datetime(2026, 12, 5, 12, 0, tzinfo=BERLIN))
+    assert res.cambio_return_at == RETURN

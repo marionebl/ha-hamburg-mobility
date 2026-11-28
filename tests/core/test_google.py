@@ -8,10 +8,15 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from aioresponses import CallbackResult
-from hm_core import Place, plan_trip_result
+import functools
+
+from hm_core import Place, plan_trip_result as _plan_trip_result
 from hm_core.geo import decode_polyline
 from hm_core.google import GoogleClient, GoogleError
 from hm_core.rules import BERLIN
+
+# These tests check the strategies and rules, so they see every option, not the top four.
+plan_trip_result = functools.partial(_plan_trip_result, max_options=None)
 from test_planner import SAT, api, session  # noqa: F401  (fixtures)
 
 KEY = "AIza-SERVER-SECRET"

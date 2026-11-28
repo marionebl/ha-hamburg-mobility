@@ -117,13 +117,10 @@ def test_warnings(category, rule):
     assert v == [] and ids(w) == [rule]
 
 
-def test_booster_info_on_car_leg_only_when_no_own_seat_needed():
+def test_car_legs_get_no_seat_hints():
     car = leg("car", "2026-12-05T10:00", bike=False)
-    assert ids(check_option(option(car), PROFILES["adult_child"])[1]) == ["car_booster_provided"]
-    assert check_option(option(car), PROFILES["family"])[1] == []  # own seat is handled by the variant
-    # two car legs (pickup variant) give the info once
-    assert ids(check_option(option(car, car), PROFILES["adult_child"])[1]) == ["car_booster_provided"]
-    assert check_option(option(car), ALONE)[1] == []
+    for profile in ("adult_child", "adult_two_children", "family", "alone"):
+        assert check_option(option(car, car), PROFILES[profile])[1] == []
 
 
 def test_is_bike_restricted_reasons():
