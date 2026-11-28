@@ -12,7 +12,7 @@ from yarl import URL
 
 BASE = "https://my.cambio-carsharing.de/cwapi"
 TOKEN = f"{BASE}/cwLogin/login/oauth/token"
-RELATIONS = f"{BASE}/cwLogin/login/self/relation"
+RELATIONS = f"{BASE}/cwLogin/login/login/self/relation"
 REQUEST = re.compile(rf"{re.escape(BASE)}/be/driver/4711/bookingRequest.*")
 CONFIRM = f"{BASE}/be/driver/4711/bookingProposal/p1/confirm"
 CHANGE_REQUEST = f"{BASE}/be/driver/4711/bookingChangeRequest"
