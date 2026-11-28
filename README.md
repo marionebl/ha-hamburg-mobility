@@ -45,7 +45,7 @@ Child seats in car share: every Cambio car has one booster seat. A child who nee
 
 ## Services
 
-All services return data (`SupportsResponse.ONLY`), so call them with a response, for example in Developer tools, Actions.
+All services return data (`SupportsResponse.ONLY`, `trip_feedback` optional), so call them with a response, for example in Developer tools, Actions.
 
 ### `hamburg_mobility.plan_trip`
 
@@ -61,7 +61,21 @@ data:
   return_at: "2026-12-05 18:00:00"  # optional: when the Cambio car comes back; see Cambio account
 ```
 
-Response: `origin`, `destination` (`name`, `lat`, `lon`), `notes` (why a strategy gave nothing), `options` (id, strategy `transit|bike|bike_transit|car_share`, `legs`, `start`, `end`, `duration_s`, `transfers`, `violations`, `warnings`, `summary`, `score`; best first, options with violations last), `bike_rule` (`restricted`, `reason`, `at`), `map_path` (`/hamburg-mobility`). The full result is kept for the map and the event `hamburg_mobility_plan_updated` is fired.
+Response: `origin`, `destination` (`name`, `lat`, `lon`), `notes` (why a strategy gave nothing), `options` (id, strategy `transit|bike|bike_transit|car_share`, `legs`, `start`, `end`, `duration_s`, `transfers`, `violations`, `warnings`, `summary`, `score`; best first, options with violations last), `bike_rule` (`restricted`, `reason`, `at`), `past_feedback` (see below), `map_path` (`/hamburg-mobility`). The full result is kept for the map and the event `hamburg_mobility_plan_updated` is fired.
+
+### `hamburg_mobility.trip_feedback` and `feedback_list`
+
+Comments on planned options, stored in Home Assistant (`.storage/hamburg_mobility.feedback`, newest 500 kept). Write one from the option card in the map panel ("Comment"), through the service, or with `POST /api/hamburg_mobility/feedback`.
+
+```yaml
+action: hamburg_mobility.trip_feedback   # response optional
+data:
+  option_id: car_share-1   # id from the last plan_trip
+  comment: Too far to walk to the station with the kids
+  verdict: reject          # or like; default reject
+```
+
+The record has the comment, a snapshot of the option (query, strategy, variant, summary, duration, transfers, leg categories, lines, rule ids; no geometry), `id` and `created_at`. `feedback_list` (`limit`, `strategy`) returns records newest first. `plan_trip` adds `past_feedback`: up to 10 recent comments on the same strategies or the same destination, for the caller to weigh when ranking.
 
 ### `hamburg_mobility.sharing_nearby`
 

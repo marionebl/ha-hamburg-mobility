@@ -15,6 +15,7 @@ from .const import (
 )
 from .coordinator import DeparturesCoordinator, SourceCoordinator
 from .core import CambioAccount, TransitousClient
+from .feedback import FeedbackStore
 
 _LATLON = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
 _ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
@@ -28,6 +29,7 @@ class HmData:
     departures: list[DeparturesCoordinator] = field(default_factory=list)
     cambio_account: CambioAccount | None = None  # only when username and password are set
     last_plan: dict[str, Any] | None = None  # full result incl. geometry, for the map
+    feedback: FeedbackStore | None = None
 
 
 type HmConfigEntry = ConfigEntry[HmData]

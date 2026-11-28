@@ -21,6 +21,16 @@
   .hm .badge { display: block; border-radius: 4px; padding: 2px 6px; margin-top: 3px; font-size: 12px; color: #fff; }
   .hm .badge.v { background: #c62828; }
   .hm .badge.w { background: #ef8f00; }
+  .hm button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 8px; font: inherit; cursor: pointer;
+               border: 1px solid rgba(128,128,128,.6); background: transparent; color: inherit; }
+  .hm button.primary { background: var(--c); border-color: var(--c); color: #fff; }
+  .hm button:disabled { opacity: .5; cursor: default; }
+  .hm textarea { box-sizing: border-box; width: 100%; min-height: 80px; margin: 6px 0; padding: 8px; font-size: 16px; line-height: 1.4; font-family: inherit;
+                 color: inherit; background: var(--card-background-color, #fff); border: 1px solid rgba(128,128,128,.6); border-radius: 8px; }
+  .hm .fb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hm .fb-err { color: #c62828; font-size: 12px; margin-top: 4px; }
+  .hm .fb { margin-top: 6px; padding: 4px 8px; border-left: 3px solid #c62828; font-size: 13px; background: rgba(128,128,128,.12); }
+  .hm .fb.like { border-left-color: #2e7d32; }
   @media (max-width: 800px) {
     .hm { grid-template-columns: 1fr; grid-template-rows: 60vh auto; height: auto; }
     .hm .map { height: 60vh; min-height: 280px; }
@@ -128,6 +138,49 @@
       }
     }
 
+    function feedbackNote(rec) {
+      return h("div", { class: `fb ${rec.verdict}` }, `${rec.verdict === "like" ? "Good" : "Not for me"}: ${rec.comment}`);
+    }
+
+    // Comment button, inline form and saved comments for one option card.
+    function feedbackUi(opt, saved) {
+      const box = h("div", {});
+      const notes = h("div", {}, saved.map(feedbackNote));
+      const form = h("div", { class: "fb-form" });
+      const stop = (e) => e.stopPropagation(); // do not select the option
+      box.addEventListener("click", stop);
+      const open = h("button", { type: "button", textContent: "Comment" });
+      function submit(verdict, comment, buttons, err) {
+        const text = comment.value.trim();
+        if (!text) return;
+        buttons.forEach((b) => { b.disabled = true; });
+        opts.postFeedback({ option_id: opt.id, comment: text, verdict }).then((rec) => {
+          notes.append(feedbackNote(rec));
+          form.replaceChildren();
+          open.hidden = false;
+        }, (e) => {
+          buttons.forEach((b) => { b.disabled = false; });
+          err.textContent = `Could not save: ${e && e.message ? e.message : e}`;
+        });
+      }
+      open.addEventListener("click", () => {
+        open.hidden = true;
+        const comment = h("textarea", { placeholder: "Why would you not take this one?", rows: 3 });
+        const err = h("div", { class: "fb-err" });
+        const no = h("button", { type: "button", class: "primary", textContent: "Not for me" });
+        const yes = h("button", { type: "button", textContent: "Good" });
+        const cancel = h("button", { type: "button", textContent: "Cancel" });
+        const all = [no, yes, cancel];
+        no.addEventListener("click", () => submit("reject", comment, all, err));
+        yes.addEventListener("click", () => submit("like", comment, all, err));
+        cancel.addEventListener("click", () => { form.replaceChildren(); open.hidden = false; });
+        form.replaceChildren(comment, h("div", { class: "fb-actions" }, no, yes, cancel), err);
+        comment.focus();
+      });
+      box.append(open, form, notes);
+      return box;
+    }
+
     function drawList(data) {
       side.replaceChildren();
       side.append(h("h2", {}, "Trip options"));
@@ -147,7 +200,8 @@
           h("div", { class: "t" }, `${STRATEGY[opt.strategy] || opt.strategy}: ${dateShort(opt.start)} ${time(opt.start)}-${time(opt.end)} (${dur(opt.duration_s)})`),
           h("div", { class: "s" }, opt.summary),
           (opt.violations || []).map((r) => h("span", { class: "badge v" }, r.message)),
-          (opt.warnings || []).map((r) => h("span", { class: "badge w" }, r.message)));
+          (opt.warnings || []).map((r) => h("span", { class: "badge w" }, r.message)),
+          opts.postFeedback ? feedbackUi(opt, (data.feedback || []).filter((f) => f.option_id === opt.id).reverse()) : null);
         el.addEventListener("click", () => select(i));
         side.append(el);
       });

@@ -42,6 +42,15 @@ DEPARTURES_SCHEMA = vol.Schema({
     vol.Optional("count", default=5): vol.All(vol.Coerce(int), vol.Range(min=1, max=20)),
 })
 BIKE_RULES_SCHEMA = vol.Schema({vol.Optional("when"): cv.datetime})
+FEEDBACK_SCHEMA = vol.Schema({
+    vol.Required("option_id"): cv.string,
+    vol.Required("comment"): vol.All(cv.string, vol.Length(min=1, max=2000)),
+    vol.Optional("verdict", default="reject"): vol.In(["reject", "like"]),
+})
+FEEDBACK_LIST_SCHEMA = vol.Schema({
+    vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
+    vol.Optional("strategy"): cv.string,
+})
 CAMBIO_AVAILABILITY_SCHEMA = vol.Schema({
     vol.Exclusive("station_id", "where"): cv.string,
     vol.Exclusive("location", "where"): cv.string,
@@ -113,9 +122,31 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
     return {
         "origin": full["origin"], "destination": full["destination"], "notes": full["notes"],
         "options": options,
+        "past_feedback": d.feedback.past_for(d.last_plan),
         "bike_rule": {"restricted": restricted, "reason": reason, "at": when.isoformat()},
         "map_path": f"/{PANEL_PATH}",
     }
+
+
+async def add_feedback(hass: HomeAssistant, option_id: str, comment: str, verdict: str) -> dict[str, Any]:
+    """Shared by the service and the HTTP endpoint."""
+    d = _data(hass)
+    plan = d.last_plan
+    option = next((o for o in plan["options"] if o["id"] == option_id), None) if plan else None
+    if option is None:
+        known = ", ".join(o["id"] for o in plan["options"]) if plan else "none, plan a trip first"
+        raise ServiceValidationError(f"Unknown option_id {option_id!r} in the last plan (known: {known})")
+    return await d.feedback.async_add(plan, option, comment.strip(), verdict)
+
+
+async def _trip_feedback(call: ServiceCall) -> ServiceResponse:
+    p = call.data
+    return await add_feedback(call.hass, p["option_id"], p["comment"], p["verdict"])
+
+
+async def _feedback_list(call: ServiceCall) -> ServiceResponse:
+    p = call.data
+    return {"feedback": _data(call.hass).feedback.newest_first(p.get("strategy"), p["limit"])}
 
 
 def _sharing_items(d: HmData, lat: float, lon: float, radius: float, kinds: list[str]):
@@ -307,6 +338,9 @@ def async_register_services(hass: HomeAssistant) -> None:
         ("cambio_book", _cambio_book, CAMBIO_BOOK_SCHEMA),
         ("cambio_bookings", _cambio_bookings, vol.Schema({})),
         ("cambio_cancel", _cambio_cancel, CAMBIO_CANCEL_SCHEMA),
+        ("feedback_list", _feedback_list, FEEDBACK_LIST_SCHEMA),
     ):
         hass.services.async_register(DOMAIN, name, handler, schema=schema,
                                      supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "trip_feedback", _trip_feedback, schema=FEEDBACK_SCHEMA,
+                                 supports_response=SupportsResponse.OPTIONAL)

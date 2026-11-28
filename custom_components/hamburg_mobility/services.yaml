@@ -1,5 +1,5 @@
 plan_trip:
-  description: "Plan a multimodal trip in Hamburg and return ranked options: public transport (HVV, via Transitous), own bike, bike plus transit, and Cambio car sharing. Each option has times, duration, transfers, a one-line summary, and rule problems: violations (the option is not allowed, e.g. bike on U-/S-Bahn in peak hours, cargo bike on any HVV vehicle) and warnings (check something, e.g. a child seat). Options with violations are ranked last. The trip is also shown on the Mobility map panel (map_path)."
+  description: "Plan a multimodal trip in Hamburg and return ranked options: public transport (HVV, via Transitous), own bike, bike plus transit, and Cambio car sharing. Each option has times, duration, transfers, a one-line summary, and rule problems: violations (the option is not allowed, e.g. bike on U-/S-Bahn in peak hours, cargo bike on any HVV vehicle) and warnings (check something, e.g. a child seat). Options with violations are ranked last. The trip is also shown on the Mobility map panel (map_path). past_feedback holds the user's earlier comments on similar options; take them into account when you rank and present options."
   fields:
     origin:
       example: "Hoheluftbrücke"
@@ -166,3 +166,39 @@ cambio_cancel:
       description: "Must be true. Set it only when the user explicitly agreed to cancel this booking."
       selector:
         boolean:
+trip_feedback:
+  description: "Store the user's comment on one option of the last planned trip (why they would not take it, or why they like it). The comment is kept across restarts and comes back as past_feedback in later plan_trip responses. Returns the stored record."
+  fields:
+    option_id:
+      required: true
+      example: "car_share-1"
+      description: "Option id from the last plan_trip response."
+      selector:
+        text:
+    comment:
+      required: true
+      description: "The user's comment, free text."
+      selector:
+        text:
+          multiline: true
+    verdict:
+      description: "reject (default) if the user would not take this option, like if they would."
+      selector:
+        select:
+          options:
+            - reject
+            - like
+feedback_list:
+  description: "List the stored comments on trip options, newest first. Each record has comment, verdict, strategy, variant, summary, query (origin, destination, when, profile), duration_s, transfers, categories, lines and rules."
+  fields:
+    limit:
+      description: "Maximum number of records (1 to 500, default 50)."
+      selector:
+        number:
+          min: 1
+          max: 500
+          mode: box
+    strategy:
+      description: "Only records for this strategy: transit, bike, bike_transit or car_share."
+      selector:
+        text:

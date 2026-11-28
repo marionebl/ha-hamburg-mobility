@@ -65,7 +65,7 @@
   "services": {
     "plan_trip": {
       "name": "Plan trip",
-      "description": "Plan a multimodal trip in Hamburg and return ranked options: public transport (HVV, via Transitous), own bike, bike plus transit, and Cambio car sharing. Each option has times, duration, transfers, a one-line summary, and rule problems: violations (the option is not allowed, e.g. bike on U-/S-Bahn in peak hours, cargo bike on any HVV vehicle) and warnings (check something, e.g. a child seat). Options with violations are ranked last. The trip is also shown on the Mobility map panel (map_path).",
+      "description": "Plan a multimodal trip in Hamburg and return ranked options: public transport (HVV, via Transitous), own bike, bike plus transit, and Cambio car sharing. Each option has times, duration, transfers, a one-line summary, and rule problems: violations (the option is not allowed, e.g. bike on U-/S-Bahn in peak hours, cargo bike on any HVV vehicle) and warnings (check something, e.g. a child seat). Options with violations are ranked last. The trip is also shown on the Mobility map panel (map_path). past_feedback holds the user's earlier comments on similar options; take them into account when you rank and present options.",
       "fields": {
         "origin": {
           "name": "Origin",
@@ -206,6 +206,38 @@
         "confirm": {
           "name": "Confirm",
           "description": "Must be true. Set it only when the user explicitly agreed to cancel this booking."
+        }
+      }
+    },
+    "trip_feedback": {
+      "name": "Trip feedback",
+      "description": "Store the user's comment on one option of the last planned trip (why they would not take it, or why they like it). The comment is kept across restarts and comes back as past_feedback in later plan_trip responses. Returns the stored record.",
+      "fields": {
+        "option_id": {
+          "name": "Option id",
+          "description": "Option id from the last plan_trip response."
+        },
+        "comment": {
+          "name": "Comment",
+          "description": "The user's comment, free text."
+        },
+        "verdict": {
+          "name": "Verdict",
+          "description": "reject (default) if the user would not take this option, like if they would."
+        }
+      }
+    },
+    "feedback_list": {
+      "name": "List trip feedback",
+      "description": "List the stored comments on trip options, newest first. Each record has comment, verdict, strategy, variant, summary, query (origin, destination, when, profile), duration_s, transfers, categories, lines and rules.",
+      "fields": {
+        "limit": {
+          "name": "Limit",
+          "description": "Maximum number of records (1 to 500, default 50)."
+        },
+        "strategy": {
+          "name": "Strategy",
+          "description": "Only records for this strategy: transit, bike, bike_transit or car_share."
         }
       }
     }

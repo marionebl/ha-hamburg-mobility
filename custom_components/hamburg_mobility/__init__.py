@@ -22,7 +22,8 @@ from .data import (
     HmConfigEntry, HmData, build_cambio_account, entry_contact, parse_stops, resolve_stop, settings,
     stadtrad_headers,
 )
-from .http import HamburgMobilityMapView
+from .feedback import FeedbackStore
+from .http import HamburgMobilityFeedbackView, HamburgMobilityMapView
 from .services import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # and answer with a clear error when none is configured.
     async_register_services(hass)
     hass.http.register_view(HamburgMobilityMapView())
+    hass.http.register_view(HamburgMobilityFeedbackView())
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(_FRONTEND_DIR), cache_headers=False)]
     )
@@ -75,8 +77,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HmConfigEntry) -> bool:
     client = TransitousClient(session, contact)
     deps = [DeparturesCoordinator(hass, entry, client, stop, resolve_stop, DEPARTURES_INTERVAL)
             for stop in parse_stops(cfg.get("stops"))]
+    feedback = FeedbackStore(hass)
+    await feedback.async_load()
     entry.runtime_data = HmData(c_cambio, c_getaround, c_stadtrad, deps,
-                                cambio_account=build_cambio_account(session, entry))
+                                cambio_account=build_cambio_account(session, entry), feedback=feedback)
 
     # async_refresh (not async_config_entry_first_refresh): a dead source must not block setup.
     for coordinator in (c_cambio, c_getaround, c_stadtrad, *deps):

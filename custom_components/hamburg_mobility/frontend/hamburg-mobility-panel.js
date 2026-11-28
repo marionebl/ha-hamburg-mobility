@@ -56,7 +56,9 @@ class HamburgMobilityPanel extends HTMLElement {
       host.textContent = `Could not load the map library (needs internet access in the browser): ${err.message}`;
       return;
     }
-    this._view = globalThis.HmMap.mount(host, globalThis.L);
+    this._view = globalThis.HmMap.mount(host, globalThis.L, {
+      postFeedback: (body) => this._hass.callApi("POST", "hamburg_mobility/feedback", body),
+    });
     await this._reload();
     // The service stores a new plan, then fires this event.
     this._unsub = await this._hass.connection.subscribeEvents(() => this._reload(), "hamburg_mobility_plan_updated");
