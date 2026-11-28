@@ -6,11 +6,15 @@
   const CSS = `
   :host, .hm-root { display: block; height: 100%; }
   /* HA gives custom panels no definite height, so 100% collapsed; fill the viewport instead. */
-  .hm { display: grid; grid-template-columns: 1fr 380px; height: 100vh; height: 100dvh; min-height: 360px;
+  .hm { position: relative; height: 100vh; height: 100dvh; min-height: 360px;
         font: 14px/1.4 system-ui, sans-serif; color: var(--primary-text-color, #212121);
         background: var(--primary-background-color, #fff); }
-  .hm .map { height: 100%; min-height: 360px; z-index: 0; }
-  .hm .side { overflow-y: auto; min-height: 0; padding: 12px; border-left: 1px solid rgba(128,128,128,.3); }
+  .hm .map { position: absolute; inset: 0; z-index: 0; }
+  /* The planning panel floats on the map. */
+  .hm .side { position: absolute; top: 12px; right: 12px; bottom: 12px; width: 380px; box-sizing: border-box;
+              overflow-y: auto; padding: 12px; z-index: 1000; border-radius: 12px;
+              background: var(--card-background-color, var(--primary-background-color, #fff));
+              box-shadow: 0 2px 12px rgba(0,0,0,.35); }
   /* Map popups have a white background; the theme's light text colour made them unreadable in dark mode. */
   .hm .gm-style-iw, .hm .gm-style-iw *, .hm .leaflet-popup-content, .hm .leaflet-popup-content * { color: #202124; }
   /* Dark map: force a dark info window, whatever Google's own styling does with it. */
@@ -56,9 +60,10 @@
   .hm .trip-notes { font-size: 12px; opacity: .75; margin-top: 6px; }
   @media (max-width: 800px) {
     .hm details.trip > summary { display: flex; }
-    .hm { grid-template-columns: 1fr; grid-template-rows: 60vh auto; height: auto; }
-    .hm .map { height: 60vh; min-height: 280px; }
-    .hm .side { border-left: 0; border-top: 1px solid rgba(128,128,128,.3); overflow: visible; }
+    .hm { height: auto; }
+    .hm .map { position: relative; height: 60vh; min-height: 280px; }
+    .hm .side { position: static; width: auto; border-radius: 0; box-shadow: none; overflow: visible;
+                border-top: 1px solid rgba(128,128,128,.3); }
   }`;
 
   function h(tag, attrs, ...kids) {
@@ -82,8 +87,9 @@
   const LAYER_NAMES = ["Cambio stations", "Getaround cars", "StadtRAD", "Trip options"];
 
   // The two adapters are the only code that knows a map library. Items are opaque handles.
-  function leafletAdapter(L, mapEl) {
+  function leafletAdapter(L, mapEl, rightPad) {
     const map = L.map(mapEl).setView([53.5511, 9.9937], 11);
+    const pad = () => ({ paddingTopLeft: [30, 30], paddingBottomRight: [30 + rightPad(), 30] });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, attribution: "&copy; OpenStreetMap contributors",
       // OSM blocks tile requests without a Referer; the HA frontend's policy strips it.
@@ -91,7 +97,7 @@
     }).addTo(map);
     const layers = {};
     for (const n of LAYER_NAMES) layers[n] = (n === "Trip options" ? L.featureGroup() : L.layerGroup()).addTo(map);
-    L.control.layers(null, layers, { collapsed: true }).addTo(map);
+    L.control.layers(null, layers, { collapsed: true, position: "topleft" }).addTo(map);
     // The panel container may get its size after mount.
     setTimeout(() => map.invalidateSize(), 0);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
@@ -119,19 +125,21 @@
         groups[opt].eachLayer((l) => l.setStyle({ weight: on ? 7 : 3, opacity: on ? 0.95 : 0.35 }));
         if (on) groups[opt].bringToFront();
       },
-      fitOption(opt) { map.fitBounds(groups[opt].getBounds(), { padding: [30, 30] }); },
+      fitOption(opt) { map.fitBounds(groups[opt].getBounds(), pad()); },
       fitTrip() {
         const b = layers["Trip options"].getBounds();
-        if (b.isValid()) map.fitBounds(b, { padding: [30, 30] });
+        if (b.isValid()) map.fitBounds(b, pad());
       },
     };
   }
 
   // Classic Marker/Polyline: no Map ID needed (AdvancedMarkerElement requires one).
-  function googleAdapter(gm, mapEl, dark) {
+  function googleAdapter(gm, mapEl, dark, rightPad) {
     const scheme = gm.ColorScheme ? { colorScheme: dark ? gm.ColorScheme.DARK : gm.ColorScheme.LIGHT } : {};
     const map = new gm.Map(mapEl, { center: { lat: 53.5511, lng: 9.9937 }, zoom: 11, streetViewControl: false,
-                                    mapTypeControl: false, ...scheme });
+                                    mapTypeControl: false, fullscreenControl: false, ...scheme,
+                                    zoomControlOptions: { position: gm.ControlPosition.LEFT_BOTTOM },
+                                    cameraControlOptions: { position: gm.ControlPosition.LEFT_BOTTOM } });
     const info = new gm.InfoWindow();
     const items = Object.fromEntries(LAYER_NAMES.map((n) => [n, []])); // overlays per toggle
     const optionLines = [];
@@ -157,14 +165,15 @@
       label.append(cb, ` ${n}`);
       ctl.append(label);
     }
-    map.controls[gm.ControlPosition.TOP_RIGHT].push(ctl);
+    map.controls[gm.ControlPosition.TOP_LEFT].push(ctl);
     const add = (layer, o) => { items[layer].push(o); o.setMap(visible[layer] ? map : null); return o; };
     const bounds = (lines) => {
       const b = new gm.LatLngBounds();
       for (const l of lines) l.getPath().forEach((p) => b.extend(p));
       return b;
     };
-    const fit = (b) => { if (!b.isEmpty()) map.fitBounds(b, 30); };
+    // Keep the route clear of the floating panel on the right.
+    const fit = (b) => { if (!b.isEmpty()) map.fitBounds(b, { top: 30, bottom: 30, left: 30, right: 30 + rightPad() }); };
     return {
       map,
       clear(layer) {
@@ -296,7 +305,10 @@
     side.append(...(trip ? [trip.el] : []), list);
     host.append(h("div", { class: opts.dark ? "hm dark" : "hm" }, mapEl, side));
 
-    const view = opts.provider === "google" ? googleAdapter(lib, mapEl, !!opts.dark) : leafletAdapter(lib, mapEl);
+    // Width the floating panel covers; 0 when it is stacked below the map on narrow screens.
+    const rightPad = () => (getComputedStyle(side).position === "absolute" ? side.offsetWidth + 12 : 0);
+    const view = opts.provider === "google" ? googleAdapter(lib, mapEl, !!opts.dark, rightPad)
+                                            : leafletAdapter(lib, mapEl, rightPad);
     let selected = null;
 
     function drawSharing(data) {
