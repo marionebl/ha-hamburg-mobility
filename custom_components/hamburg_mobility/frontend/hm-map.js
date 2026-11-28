@@ -13,6 +13,11 @@
   .hm .side { overflow-y: auto; min-height: 0; padding: 12px; border-left: 1px solid rgba(128,128,128,.3); }
   /* Map popups have a white background; the theme's light text colour made them unreadable in dark mode. */
   .hm .gm-style-iw, .hm .gm-style-iw *, .hm .leaflet-popup-content, .hm .leaflet-popup-content * { color: #202124; }
+  /* Dark map: force a dark info window, whatever Google's own styling does with it. */
+  .hm.dark .gm-style-iw-c, .hm.dark .gm-style-iw-d, .hm.dark .gm-style-iw-ch { background: #2d2e30 !important; }
+  .hm.dark .gm-style-iw-tc::after { background: #2d2e30 !important; }
+  .hm.dark .gm-style-iw, .hm.dark .gm-style-iw * { color: #e8eaed; }
+  .hm.dark .gm-style-iw button span { background-color: #e8eaed !important; }
   .hm h2 { margin: 0 0 8px; font-size: 16px; }
   .hm .meta { font-size: 12px; opacity: .75; margin-bottom: 8px; }
   .hm .err { background: #fff3e0; color: #7a4b00; border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; font-size: 12px; }
@@ -123,8 +128,10 @@
   }
 
   // Classic Marker/Polyline: no Map ID needed (AdvancedMarkerElement requires one).
-  function googleAdapter(gm, mapEl) {
-    const map = new gm.Map(mapEl, { center: { lat: 53.5511, lng: 9.9937 }, zoom: 11, streetViewControl: false, mapTypeControl: false });
+  function googleAdapter(gm, mapEl, dark) {
+    const scheme = gm.ColorScheme ? { colorScheme: dark ? gm.ColorScheme.DARK : gm.ColorScheme.LIGHT } : {};
+    const map = new gm.Map(mapEl, { center: { lat: 53.5511, lng: 9.9937 }, zoom: 11, streetViewControl: false,
+                                    mapTypeControl: false, ...scheme });
     const info = new gm.InfoWindow();
     const items = Object.fromEntries(LAYER_NAMES.map((n) => [n, []])); // overlays per toggle
     const optionLines = [];
@@ -287,9 +294,9 @@
     const trip = opts.planTrip ? tripForm(opts.planTrip) : null;
     const list = h("div", {});
     side.append(...(trip ? [trip.el] : []), list);
-    host.append(h("div", { class: "hm" }, mapEl, side));
+    host.append(h("div", { class: opts.dark ? "hm dark" : "hm" }, mapEl, side));
 
-    const view = opts.provider === "google" ? googleAdapter(lib, mapEl) : leafletAdapter(lib, mapEl);
+    const view = opts.provider === "google" ? googleAdapter(lib, mapEl, !!opts.dark) : leafletAdapter(lib, mapEl);
     let selected = null;
 
     function drawSharing(data) {
