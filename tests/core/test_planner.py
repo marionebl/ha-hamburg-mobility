@@ -376,3 +376,11 @@ async def test_explicit_return_at_wins_over_return_leave_at(session, api):
     res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone",
                                  return_at=RETURN, return_leave_at=datetime(2026, 12, 5, 12, 0, tzinfo=BERLIN))
     assert res.cambio_return_at == RETURN
+
+
+async def test_bike_transit_asks_transitous_without_buses(session, api):
+    await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone")
+    bt = [q for q in api.calls if q.get("preTransitModes") == "BIKE"]
+    assert bt and all("BUS" not in q["transitModes"] and "SUBWAY" in q["transitModes"] for q in bt)
+    transit = [q for q in api.calls if q.get("preTransitModes") == "WALK" and q.get("transitModes") != ""]
+    assert transit and all("transitModes" not in q for q in transit)  # without a bike, buses are fine

@@ -130,6 +130,7 @@ class TransitousClient:
         transit: bool = True, direct_modes: str = "WALK",
         pre_modes: str = "WALK", post_modes: str = "WALK",
         max_direct_s: int | None = None, max_prepost_s: int | None = None,
+        transit_modes: str | None = None,
     ) -> PlanResult:
         when = when.replace(tzinfo=BERLIN) if when.tzinfo is None else when
         params: dict[str, Any] = {
@@ -143,6 +144,8 @@ class TransitousClient:
         }
         if not transit:
             params["transitModes"] = ""  # empty list disables transit routing
+        elif transit_modes:
+            params["transitModes"] = transit_modes
         if max_direct_s:
             params["maxDirectTime"] = max_direct_s
         if max_prepost_s:

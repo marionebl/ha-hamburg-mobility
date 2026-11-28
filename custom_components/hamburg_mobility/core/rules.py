@@ -110,13 +110,8 @@ def check_option(option: Option, profile: Profile) -> tuple[list[RuleResult], li
                     f"({WINDOW_TEXT}, incl. waiting on the platform); "
                     f"this leg runs {s:%a %H:%M}-{e:%H:%M}.",
                 )
-        elif leg.category == "bus":
-            if profile.bikes_count > 2:
-                add("violation", "bus_bike_capacity", i,
-                    f"At most 2 bikes per bus; {profile.bikes_count} bikes on {label}.")
-            elif profile.bikes_count == 2:
-                add("warning", "bus_bike_capacity", i,
-                    f"Bus {label} takes at most 2 bikes; this is the limit.")
+        elif leg.category == "bus" and not cargo:  # cargo already excluded above
+            add("violation", "bike_on_bus", i, f"No bikes on buses (user setting); {label} would carry one.")
         elif leg.category == "regional_rail":
             add("warning", "regional_rail_fahrradkarte", i,
                 f"A hvv Fahrradkarte may be needed on {label}.")

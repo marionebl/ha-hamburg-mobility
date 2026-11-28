@@ -92,19 +92,18 @@ def test_cargo_bike_on_s_bahn_reports_cargo_only():
     assert ids(v) == ["cargo_bike_excluded"]
 
 
-def test_three_bikes_on_bus_is_violation_two_is_warning():
-    three = Profile("t", 3, 0, 0, "bike", 3)
-    v, _ = check_option(option(leg("bus", "2026-12-06T12:00", line="5")), three)
-    assert ids(v) == ["bus_bike_capacity"]
-    v, w = check_option(option(leg("bus", "2026-12-06T12:00", line="5")), PROFILES["two_adults"])
-    assert v == [] and ids(w) == ["bus_bike_capacity"]
-    v, w = check_option(option(leg("bus", "2026-12-06T12:00", line="5")), ALONE)
+def test_bike_on_any_bus_is_a_violation():
+    # HVV allows bikes on buses, but the user does not take bikes on buses.
+    for profile in (ALONE, PROFILES["two_adults"]):
+        v, _ = check_option(option(leg("bus", "2026-12-06T12:00", line="5")), profile)
+        assert ids(v) == ["bike_on_bus"]
+    v, w = check_option(option(leg("bus", "2026-12-06T12:00", line="5", bike=False)), ALONE)
     assert v == [] and w == []
 
 
-def test_bus_has_no_time_limit():
+def test_bus_in_peak_hours_reports_only_the_bus_rule():
     v, _ = check_option(option(leg("bus", "2026-12-01T07:30", line="5")), ALONE)
-    assert v == []
+    assert ids(v) == ["bike_on_bus"]  # the HVV peak-hour ban does not cover buses
 
 
 @pytest.mark.parametrize("category,rule", [

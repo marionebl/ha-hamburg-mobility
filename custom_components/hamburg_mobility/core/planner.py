@@ -134,9 +134,14 @@ async def _bike(client, o, d, when, arrive_by, profile) -> list[Option]:
     return out
 
 
+# The user does not take bikes on buses (HVV would allow it), so bike trips use rail and ferry only.
+_BIKE_TRANSIT_MODES = ("SUBWAY,SUBURBAN,TRAM,FERRY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,RAIL,"
+                       "HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL")
+
+
 async def _bike_transit(client, o, d, when, arrive_by, profile) -> list[Option]:
     res = await client.plan(o, d, when, arrive_by, pre_modes="BIKE", post_modes="BIKE",
-                            max_prepost_s=_BIKE_MAX_PREPOST_S)
+                            max_prepost_s=_BIKE_MAX_PREPOST_S, transit_modes=_BIKE_TRANSIT_MODES)
     out = []
     for legs in res.itineraries:
         if _has_transit(legs):
