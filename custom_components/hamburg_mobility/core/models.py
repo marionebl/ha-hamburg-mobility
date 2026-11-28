@@ -81,6 +81,7 @@ class Option(_Serializable):
     score: float = 0.0  # lower is better
     availability: dict[str, Any] | None = None  # car_share only: Cambio availability check
     variant: str | None = None  # car_share only: direct | seat_by_bike | pickup
+    bike_parking: dict[str, Any] | None = None  # bike_park only: stop, secured spaces, bookable_daily
 
 
 @dataclass

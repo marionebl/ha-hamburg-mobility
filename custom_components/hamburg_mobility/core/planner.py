@@ -26,7 +26,7 @@ CAR_MIN_TRIP_M = 5000
 MAX_OPTIONS = 4
 BIKE_ONLY_MAX_S = 90 * 60
 # The user's mode preference (bike > train/bus > car), as minutes added to the arrival offset.
-_MODE_PENALTY_S = {"bike": 0, "bike_transit": 5 * 60, "transit": 5 * 60, "stadtrad_transit": 5 * 60, "car_share": 15 * 60}
+_MODE_PENALTY_S = {"bike": 0, "bike_transit": 5 * 60, "transit": 5 * 60, "stadtrad_transit": 5 * 60, "bike_park": 5 * 60, "car_share": 15 * 60}
 _LEG_PENALTY_S = 4 * 60  # per extra leg: fewer legs are preferred
 _SHORT_LEG_S = 120  # walks under 2 min (platform changes) do not count as a leg
 # Access legs to the car station are estimated, not routed: this keeps a trip at
@@ -40,6 +40,9 @@ _CAR_MAX_DIRECT_S = 4 * 3600  # server default (30 min) drops coast trips
 _CAR_MPS = 11.0
 _CAR_URBAN_MPS = 25 / 3.6  # estimate for the unrouted drive station -> home
 _HOME_STOP_S = 5 * 60  # loading the family and the seat
+# Secured, day-bookable Radstationen; every other rail stop is treated as free racks.
+_BIKE_HUBS = (("Hauptbahnhof", 320), ("Hbf", 320), ("Kellinghusenstraße", 145), ("Altona", 115))
+_HUB_BONUS_S = 5 * 60
 _SHORT_BIKE_M = 1200  # an own-bike leg this short is walked when no StadtRAD stations fit
 T_ZERO = datetime(2000, 1, 1, tzinfo=BERLIN)
 _STATION_NOTE = "Cambio is station-based: the car returns to this station"
@@ -318,6 +321,48 @@ def _ride_chain(a: Place, b: Place, stations: list[GbfsStation], profile: Profil
     return [_estimate_leg(a, pa, T_ZERO, profile, False), ride, _estimate_leg(pb, b, T_ZERO, profile, False)]
 
 
+def _bike_parking(stop: str) -> dict:
+    for key, secured in _BIKE_HUBS:
+        if key in stop:
+            return {"stop": stop, "secured": secured, "bookable_daily": True}
+    return {"stop": stop, "secured": None, "bookable_daily": False}
+
+
+def _bike_park_option(bt: Option, stations: list[GbfsStation] | None, profile: Profile,
+                      when: datetime, arrive_by: bool) -> Option | None:
+    """Ride to the first rail stop, lock the own bike there, finish on foot or with a StadtRAD."""
+    legs = copy.deepcopy(bt.legs)
+    first = legs[0]
+    rest = legs[1:]
+    if first.category != "bike" or not rest or any(l.category == "bike" for l in rest[:-1]):
+        return None
+    first.carries_bike = False
+    last = rest[-1]
+    egress: list[Leg] = []
+    if last.category == "bike":
+        rest = rest[:-1]
+        a, b = last.from_place, last.to_place
+        if haversine_m(a.lat, a.lon, b.lat, b.lon) * _DETOUR < _SHORT_BIKE_M:
+            egress = [_estimate_leg(a, b, T_ZERO, profile, False)]
+        elif not (stations and (egress := _ride_chain(a, b, stations, profile, STADTRAD_CAMBIO_M,
+                                                      STADTRAD_ORIGIN_M))):
+            return None
+    for l in rest:
+        l.carries_bike, l.bike_kind = False, None
+    if not rest:
+        return None
+    t = rest[-1].end
+    for l in egress:
+        _shift(l, t)
+        t = l.end
+    new = [first, *rest, *egress]
+    if (not arrive_by and new[0].start < when) or (arrive_by and new[-1].end > when):
+        return None
+    opt = _make_option("bike_park", new, profile)
+    opt.bike_parking = _bike_parking(rest[0].from_place.name)
+    return opt
+
+
 def _stadtrad_transit_option(bt: Option, stations: list[GbfsStation], profile: Profile,
                              when: datetime, arrive_by: bool) -> Option | None:
     """The own-bike legs around the rail ride become walk, StadtRAD, walk. None if a side has no stations
@@ -525,6 +570,10 @@ async def plan_trip_result(
         options += [s for o in options if o.strategy == "bike_transit"
                     if (s := _stadtrad_transit_option(o, stadtrad, profile, when, arrive_by))]
 
+    if profile.bike == "bike":
+        options += [s for o in options if o.strategy == "bike_transit"
+                    if (s := _bike_park_option(o, stadtrad, profile, when, arrive_by))]
+
     seen: set = set()  # MOTIS returns the same trip more than once when pages overlap
     options = [o for o in options if (k := (o.strategy, o.summary, o.start)) not in seen and not seen.add(k)]
     options = _select(options, when, arrive_by, notes, max_options)
@@ -626,6 +675,8 @@ def _select(options: list[Option], when: datetime, arrive_by: bool, notes: list[
     for o in options:
         legs = sum(1 for leg in o.legs if leg.duration_s >= _SHORT_LEG_S)
         o.score = offset(o) + _MODE_PENALTY_S.get(o.strategy, 0) + _LEG_PENALTY_S * max(0, legs - 1)
+        if o.bike_parking and o.bike_parking["secured"]:
+            o.score -= _HUB_BONUS_S
     broken = [o for o in options if o.violations]
     valid = sorted((o for o in options if not o.violations), key=lambda o: o.score)
     if max_options is not None:  # one place per route: keep its earliest departure (latest for arrive-by)

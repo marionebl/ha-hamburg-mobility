@@ -258,3 +258,71 @@ async def test_plan_calls_stay_within_base_plus_four_routes(session, api):
     api.state["cambio"] = SMALL
     await _plan_trip_result(session, ORIGIN, "Blankenese", TUE_PEAK, False, "alone", stadtrad=BT_ALL + STATIONS)
     assert len(api.calls) <= 4 + 4
+
+
+# --- bike_park: lock the own bike at the first rail stop ------------------------------------------
+
+def _tweak(monkeypatch, first_stop=None, far_end=False):
+    """Rename the first rail stop and/or move the destination of the bike_transit recording."""
+    orig = TransitousClient.plan
+
+    async def plan(self, origin, *a, **kw):
+        res = await orig(self, origin, *a, **kw)
+        if kw.get("pre_modes") == "BIKE":
+            for legs in res.itineraries:
+                if first_stop:
+                    stop = Place(first_stop, legs[0].to_place.lat, legs[0].to_place.lon)
+                    legs[0].to_place = legs[1].from_place = stop
+                if far_end:
+                    legs[-1].to_place = Place("Far End", 53.600, 9.806)
+        return res
+
+    monkeypatch.setattr(TransitousClient, "plan", plan)
+
+
+async def test_bike_park_locks_the_bike_at_the_first_stop(session, api):
+    by = await _bt(session, stations=None)
+    park = by["bike_park"][0]
+    assert [l.category for l in park.legs] == ["bike", "s_bahn", "walk"]  # short egress is walked
+    assert not any(l.carries_bike for l in park.legs)
+    assert park.start >= TUE_PEAK and park.violations == []
+    assert [r.rule_id for r in by["bike_transit"][0].violations] == ["bike_peak_hours"]
+    assert park.bike_parking == {"stop": "Ottensen", "secured": None, "bookable_daily": False}
+
+
+async def test_bike_park_at_a_secured_hub(session, api, monkeypatch):
+    _tweak(monkeypatch, first_stop="Hamburg Hauptbahnhof")
+    park = (await _bt(session, stations=None))["bike_park"][0]
+    assert park.bike_parking == {"stop": "Hamburg Hauptbahnhof", "secured": 320, "bookable_daily": True}
+
+
+async def test_bike_park_long_egress_uses_stadtrad_or_gives_up(session, api, monkeypatch):
+    _tweak(monkeypatch, far_end=True)
+    end = [BT_STOP2, GbfsStation("s5", "Far Rack", 53.5995, 9.8065, 1, 4)]
+    park = (await _bt(session, stations=end))["bike_park"][0]
+    assert [l.category for l in park.legs] == ["bike", "s_bahn", "walk", "bike", "walk"]
+    assert park.legs[3].bike_kind == "stadtrad" and not park.legs[3].carries_bike
+    assert "bike_park" not in await _bt(session, stations=None)
+    assert "bike_park" not in await _bt(session, stations=[BT_START])
+
+
+async def test_bike_park_needs_an_own_bike_that_fits_a_rack(session, api):
+    assert "bike_park" not in await _bt(session, profile="family")
+    none = Profile("walker", 1, 0, 0, "none", 0)
+    assert "bike_park" not in await _bt(session, profile=none)
+
+
+async def test_bike_park_adds_no_plan_calls(session, api):
+    await _plan_trip_result(session, "Hoheluftbrücke", "Blankenese", TUE_PEAK, False, "alone")
+    assert len(api.calls) == 4
+
+
+def test_secured_hub_ranks_ahead_of_free_racks():
+    def park(oid, secured):
+        o = _opt(oid, "bike_park", None, [("bike", 10), ("s_bahn", 20), ("walk", 5)])
+        o.bike_parking = {"stop": "x", "secured": secured, "bookable_daily": bool(secured)}
+        return o
+    free, hub = park("free", None), park("hub", 145)
+    free.legs[1].from_place = Place("elsewhere", 53.6, 10.0)  # another route, so no dedupe
+    ids = [o.id for o in _select([free, hub], T0, False, [])]
+    assert ids == ["hub", "free"]
