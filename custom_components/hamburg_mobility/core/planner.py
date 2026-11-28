@@ -542,6 +542,10 @@ def _cambio_return(leave: datetime, o: Place, d: Place) -> datetime:
     return q + timedelta(minutes=(-q.minute) % 15) if q < back or q.minute % 15 else q
 
 
+def _route_key(o: Option) -> tuple:
+    return (o.strategy, o.variant, tuple((l.category, l.line, l.from_place.name, l.to_place.name) for l in o.legs))
+
+
 def _select(options: list[Option], when: datetime, arrive_by: bool, notes: list[str],
             max_options: int | None = MAX_OPTIONS) -> list[Option]:
     """The best MAX_OPTIONS: always the fastest, a bike-only trip if it takes at most 90 min,
@@ -554,6 +558,13 @@ def _select(options: list[Option], when: datetime, arrive_by: bool, notes: list[
         o.score = offset(o) + _MODE_PENALTY_S.get(o.strategy, 0) + _LEG_PENALTY_S * max(0, legs - 1)
     broken = [o for o in options if o.violations]
     valid = sorted((o for o in options if not o.violations), key=lambda o: o.score)
+    if max_options is not None:  # one place per route: keep its earliest departure (latest for arrive-by)
+        best: dict[tuple, Option] = {}
+        for o in valid:
+            k = _route_key(o)
+            if k not in best or (o.start > best[k].start if arrive_by else o.start < best[k].start):
+                best[k] = o
+        valid = [o for o in valid if best[_route_key(o)] is o]
     if max_options is None:
         return valid + sorted(broken, key=lambda o: o.score)
     if broken:

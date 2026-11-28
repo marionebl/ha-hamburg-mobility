@@ -10,7 +10,8 @@ P = Place("x", 53.5, 10.0)
 
 
 def leg(cat: str, minutes: int) -> Leg:
-    return Leg(cat.upper(), cat, T0, T0 + timedelta(minutes=minutes), minutes * 60, 1000.0, P, P)
+    # The line name stands for a distinct route, so legs of different lengths are different routes.
+    return Leg(cat.upper(), cat, T0, T0 + timedelta(minutes=minutes), minutes * 60, 1000.0, P, P, line=f"L{minutes}")
 
 
 def opt(strategy: str, minutes: int, legs: list[tuple[str, int]], broken: bool = False) -> Option:
@@ -63,3 +64,18 @@ def test_rule_breakers_are_dropped_with_a_note():
     ids, notes = pick([opt("bike_transit", 30, [("bike", 10), ("s_bahn", 20)], broken=True),
                        opt("transit", 50, [("walk", 5), ("s_bahn", 45)])])
     assert ids == ["transit-50"] and "bike_peak_hours" in notes[0]
+
+
+def test_same_route_at_a_later_time_is_dropped():
+    def shifted(o, minutes):
+        d = timedelta(minutes=minutes)
+        o.id, o.start, o.end = f"{o.id}+{minutes}", o.start + d, o.end + d
+        for l in o.legs:
+            l.start, l.end = l.start + d, l.end + d
+        return o
+    route = [("walk", 5), ("u_bahn", 20)]
+    first = opt("transit", 25, route)
+    later = shifted(opt("transit", 25, route), 5)
+    other = opt("transit", 40, [("walk", 5), ("s_bahn", 35)])
+    ids, _ = pick([later, first, other])
+    assert ids == ["transit-25", "transit-40"]
