@@ -151,4 +151,7 @@ class HamburgMobilityPanel extends HTMLElement {
   }
 }
 
-customElements.define("hamburg-mobility-panel", HamburgMobilityPanel);
+// A tab that stays open across an update loads the module again under a new cache key.
+if (!customElements.get("hamburg-mobility-panel")) {
+  customElements.define("hamburg-mobility-panel", HamburgMobilityPanel);
+}
