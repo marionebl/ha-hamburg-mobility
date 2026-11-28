@@ -93,6 +93,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HmConfigEntry) -> bool:
         sidebar_title="Mobility",
         sidebar_icon="mdi:map-marker-path",
         module_url=f"{STATIC_URL}/hamburg-mobility-panel.js?v={version}",
+        require_admin=True,
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
