@@ -283,3 +283,55 @@ reset_legs:
       required: true
       selector:
         text:
+
+plan_save:
+  name: Save plan
+  description: "Save the last plan (with the map geometry and any leg edits) under a name. Newest 50 are kept."
+  fields:
+    name:
+      description: "Name of the saved plan. Default: destination, weekday, date and time."
+      required: false
+      selector:
+        text:
+    option_id:
+      description: "Option of the plan to remember as the selected one."
+      required: false
+      selector:
+        text:
+    id:
+      description: "Id of a saved plan to overwrite (for a plan opened with plan_open)."
+      required: false
+      selector:
+        text:
+
+plans_saved:
+  name: Saved plans
+  description: "List saved plans, newest first, without geometry."
+  fields:
+    limit:
+      description: "Maximum number of plans."
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 50
+
+plan_open:
+  name: Open saved plan
+  description: "Make a saved plan the current plan. The map, edit_legs, reset_legs, trip_feedback and the Cambio booking button then work on it as on a fresh plan. Nothing is booked."
+  fields:
+    id:
+      description: "Id of the saved plan."
+      required: true
+      selector:
+        text:
+
+plan_delete:
+  name: Delete saved plan
+  description: "Delete a saved plan."
+  fields:
+    id:
+      description: "Id of the saved plan."
+      required: true
+      selector:
+        text:

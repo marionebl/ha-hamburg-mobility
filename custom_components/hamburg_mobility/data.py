@@ -16,6 +16,7 @@ from .const import (
 from .coordinator import DeparturesCoordinator, SourceCoordinator
 from .core import CambioAccount, TransitousClient, parse_party_members
 from .feedback import FeedbackStore
+from .saved_plans import SavedPlansStore
 
 _LATLON = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
 _ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
@@ -31,6 +32,7 @@ class HmData:
     air_quality: SourceCoordinator | None = None  # only with the Google server key
     last_plan: dict[str, Any] | None = None  # full result incl. geometry, for the map
     feedback: FeedbackStore | None = None
+    saved_plans: SavedPlansStore | None = None
 
 
 type HmConfigEntry = ConfigEntry[HmData]

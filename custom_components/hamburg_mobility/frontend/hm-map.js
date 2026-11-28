@@ -129,6 +129,16 @@
   .hm .trip .seg button:last-child { border-radius: 0 8px 8px 0; }
   .hm .trip .seg button.on { background: var(--c, #1e88e5); border-color: var(--c, #1e88e5); color: #fff; }
   .hm button.danger { background: #c62828; border-color: #c62828; color: #fff; }
+  .hm .list-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .hm .list-head h2 { margin: 0; }
+  .hm .list-head button { min-height: 36px; }
+  .hm details.saved { margin-bottom: 12px; }
+  .hm details.saved > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+  .hm .saved-item { border: 1px solid rgba(128,128,128,.35); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
+  .hm .saved-item .name { font-weight: 600; }
+  .hm .saved-item .when { font-size: 12px; opacity: .75; }
+  .hm .saved-item .chips { margin: 4px 0; }
+  .hm .saved-item .fb-actions button { min-height: 36px; }
   .hm .book-row { margin: 6px 0 2px; }
   .hm .book-row .confirm-book { margin: 4px 0 6px; }
   .hm .book-err { color: #c62828; font-size: 12px; margin-top: 4px; }
@@ -614,7 +624,10 @@
     const trip = opts.planTrip ? tripForm(opts.planTrip, (kind) => view.clearPin(kind)) : null;
     if (trip) trip.setMembers([], null); // the select until map data says otherwise
     const list = h("div", {});
-    side.append(...(trip ? [trip.el] : []), list);
+    const savedBox = opts.listSaved ? h("details", { class: "saved" }, h("summary", {}, "Saved")) : null;
+    const savedList = h("div", {});
+    if (savedBox) savedBox.append(savedList);
+    side.append(...(trip ? [trip.el] : []), ...(savedBox ? [savedBox] : []), list);
     host.append(h("div", { class: opts.dark ? "hm dark" : "hm" }, mapEl, side));
 
     // Width the floating panel covers; 0 when it is stacked below the map on narrow screens.
@@ -626,6 +639,7 @@
     const cardPaint = new Map(); // option id -> repaint of its card
     const booked = new Map(); // proposal id -> text of the booking made here
     let currentPlan = null, planSig = "";
+    let freshOpen = false; // the next update() shows a plan opened from the saved list: take its selection
     let editing = null; // {id, a, b, form, mode, label, minutes, err, busy}: the option whose legs are being edited
     const effective = (raw) => {
       const k = walkableLeg(raw);
@@ -835,7 +849,8 @@
 
     function drawList(data) {
       list.replaceChildren();
-      list.append(h("h2", {}, "Trip options"));
+      const head = h("div", { class: "list-head" }, h("h2", {}, "Trip options"));
+      list.append(head);
       if (opts.notice) list.append(h("div", { class: "err" }, opts.notice));
       const errs = Object.entries(data.errors || {}).filter(([, v]) => v);
       for (const [k, v] of errs) list.append(h("div", { class: "err" }, `${k}: ${v}`));
@@ -844,6 +859,7 @@
         list.append(h("div", { class: "meta" }, trip ? "No trip planned yet." : "No trip planned yet. Ask Claude to plan a trip."));
         return;
       }
+      if (opts.savePlan) head.append(saveButton(plan));
       list.append(h("div", { class: "meta" },
         `${plan.origin.name} to ${plan.destination.name}` + (plan.party ? ` (${plan.party.join(", ")})` : plan.profile ? ` (${plan.profile})` : "")));
       if (!trip) for (const n of plan.notes || []) list.append(h("div", { class: "meta" }, n)); // the form shows them otherwise
@@ -873,6 +889,62 @@
         list.append(el);
       });
     }
+
+    // Save the plan with the selected option; an opened saved plan is overwritten under its own id.
+    function saveButton(plan) {
+      const b = h("button", { type: "button", class: "save-plan", textContent: "Save" });
+      const err = h("div", { class: "fb-err" });
+      b.addEventListener("click", async () => {
+        if (b.disabled) return;
+        b.disabled = true; err.textContent = "";
+        const o = selected != null ? planOptions[selected] : null;
+        try {
+          await opts.savePlan({ ...(o ? { option_id: o.id } : {}), ...(plan.saved_id ? { id: plan.saved_id } : {}) });
+          b.textContent = "Saved";
+          setTimeout(() => { b.textContent = "Save"; }, 1500);
+          if (savedBox && savedBox.open) refreshSaved();
+        } catch (x) { err.textContent = (x && x.message) || String(x); head_err(err); }
+        finally { b.disabled = false; }
+      });
+      return b;
+    }
+    function head_err(err) { if (!err.isConnected) list.querySelector(".list-head").after(err); }
+
+    // Saved plans: collapsed under the form, loaded when it is opened.
+    async function refreshSaved() {
+      let plans;
+      try { plans = await opts.listSaved(); } catch (x) { savedList.replaceChildren(h("div", { class: "fb-err" }, (x && x.message) || String(x))); return; }
+      savedList.replaceChildren(...plans.map(savedItem));
+    }
+    function savedItem(rec) {
+      const item = h("div", { class: "saved-item" });
+      item.dataset.id = rec.id;
+      const err = h("div", { class: "fb-err" });
+      const chips = h("div", { class: "chips" });
+      let firstChip = true;
+      for (const leg of (rec.selected ? rec.selected.legs : [])) {
+        if (shortWalk(leg)) continue;
+        if (!firstChip) chips.append(h("span", { class: "sep" }, "›"));
+        firstChip = false;
+        chips.append(isTransit(leg) ? badge(leg) : h("span", { class: `chip ${leg.category}` }, icon(leg, false), mins(leg) > 1 ? String(mins(leg)) : ""));
+      }
+      const actions = h("div", { class: "fb-actions" });
+      const run = async (fn) => { try { await fn(); } catch (x) { err.textContent = (x && x.message) || String(x); paint(); } };
+      const paint = () => actions.replaceChildren(
+        h("button", { type: "button", class: "saved-open", textContent: "Open", onclick: () => run(async () => {
+          freshOpen = true;
+          try { await opts.openPlan({ id: rec.id }); } finally { freshOpen = false; }
+        }) }),
+        h("button", { type: "button", class: "saved-delete", textContent: "Delete", onclick: () => { err.textContent = ""; ask(); } }));
+      const ask = () => actions.replaceChildren(
+        h("span", { class: "saved-ask" }, "Delete?"),
+        h("button", { type: "button", class: "saved-delete-yes danger", textContent: "Yes", onclick: () => run(async () => { await opts.deletePlan({ id: rec.id }); await refreshSaved(); }) }),
+        h("button", { type: "button", class: "saved-delete-no", textContent: "No", onclick: paint }));
+      paint();
+      item.append(h("div", { class: "name" }, rec.name), h("div", { class: "when" }, `${dateShort(rec.created_at)} ${time(rec.created_at)}`), chips, actions, err);
+      return item;
+    }
+    if (savedBox) savedBox.addEventListener("toggle", () => { if (savedBox.open) refreshSaved(); });
 
     // Tap a leg, tap another to extend the range (contiguous by construction); tap inside the range to start over.
     function tapLeg(id, i) {
@@ -985,16 +1057,17 @@
         currentPlan = data.plan;
         const sig = data.plan ? data.plan.options.map((o) => o.id).join("|") : "";
         if (sig !== planSig) { walkChoice.clear(); planSig = sig; }
-        const keep = selected != null && planOptions[selected] ? { id: planOptions[selected].id, open: !!list.querySelector(".opt.open") } : null;
+        const keep = !freshOpen && selected != null && planOptions[selected] ? { id: planOptions[selected].id, open: !!list.querySelector(".opt.open") } : null;
         if (editing && !(data.plan && data.plan.options.some((o) => o.id === editing.id))) editing = null;
         drawPlan(data.plan);
         drawList(data);
         if (trip) { trip.setMembers(data.party_members || [], opts.userName); trip.show(data.plan); }
         selected = null;
         if (data.plan) { // the first option is shown in colour, folded; after an edit the same option stays selected and open
-          const at = keep ? data.plan.options.findIndex((o) => o.id === keep.id) : -1;
+          const want = freshOpen ? data.plan.selected_option_id : keep && keep.id;
+          const at = want ? data.plan.options.findIndex((o) => o.id === want) : -1;
           select(at >= 0 ? at : 0, false);
-          if (at >= 0 && keep.open) list.querySelectorAll(".opt")[at].classList.add("open");
+          if (at >= 0 && keep && keep.open) list.querySelectorAll(".opt")[at].classList.add("open");
           view.fitTrip();
         }
       },

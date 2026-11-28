@@ -83,6 +83,10 @@ data:
 
 The record has the comment, a snapshot of the option (query, strategy, variant, summary, duration, transfers, leg categories, lines, rule ids; no geometry), `id` and `created_at`. `feedback_list` (`limit`, `strategy`) returns records newest first. `plan_trip` adds `past_feedback`: up to 10 recent comments on the same strategies or the same destination, for the caller to weigh when ranking.
 
+### `hamburg_mobility.plan_save`, `plans_saved`, `plan_open`, `plan_delete`
+
+Save the last plan, with its map geometry and any leg edits, in `.storage/hamburg_mobility.saved_plans` (newest 50 kept). `plan_save` takes optional `name` (default: destination, weekday, date and time), `option_id` (the selected option) and `id` (overwrite that saved plan, for example one opened earlier). `plans_saved` (`limit`) lists saved plans newest first without geometry. `plan_open` (`id`) makes a saved plan the current plan and fires `hamburg_mobility_plan_updated`, so the map, `edit_legs`, `reset_legs`, `trip_feedback` and the Cambio booking button work on it like on a fresh plan; it never books anything. Edits to an opened plan change only the open plan until it is saved again. `plan_delete` (`id`) removes one. In the panel: "Save" in the trip options header, and a collapsed "Saved" section under the form with Open and Delete.
+
 ### `hamburg_mobility.sharing_nearby`
 
 ```yaml

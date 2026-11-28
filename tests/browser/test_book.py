@@ -33,15 +33,20 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None):
     data = dict(DATA, plan=plan or _plan(availability), map_provider="osm")
     page.evaluate("""async ([data, mode]) => {
       await import('/hamburg-mobility-panel.js?v=t');
-      window.calls = []; window.mode = mode; window.release = null;
+      window.calls = []; window.saved = []; window.cur = null; window.openData = null; window.mode = mode; window.release = null;
       const el = document.createElement('hamburg-mobility-panel');
       document.body.style.margin = '0'; document.body.append(el);
       el.hass = {
         user: { name: 'Test User' },
-        callApi: async () => data,
+        callApi: async () => window.cur || data,
         connection: { subscribeEvents: async () => () => {} },
         callService: async (...args) => {
+          const svc = args[1];
+          if (svc === 'plans_saved') return { response: { plans: window.saved } };
           window.calls.push(args);
+          if (svc === 'plan_open') { window.cur = window.openData; return { response: {} }; }
+          if (svc === 'plan_save') return { response: {} };
+          if (svc === 'plan_delete') { window.saved = window.saved.filter((p) => p.id !== args[2].id); return { response: { deleted: args[2].id } }; }
           if (window.mode === 'slow') await new Promise((r) => { window.release = r; });
           if (window.mode === 'error') throw new Error('Proposal expired');
           return { response: { booked: true, booking: { id: '9001', station: 'Falkenried', class: 'M Kombi',

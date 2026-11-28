@@ -23,6 +23,7 @@ from .data import (
     resolve_stop, settings, stadtrad_headers,
 )
 from .feedback import FeedbackStore
+from .saved_plans import SavedPlansStore
 from .http import HamburgMobilityFeedbackView, HamburgMobilityMapView
 from .services import async_register_services
 
@@ -88,8 +89,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HmConfigEntry) -> bool:
             for stop in parse_stops(cfg.get("stops"))]
     feedback = FeedbackStore(hass)
     await feedback.async_load()
+    saved_plans = SavedPlansStore(hass)
+    await saved_plans.async_load()
     entry.runtime_data = HmData(c_cambio, c_getaround, c_stadtrad, deps,
-                                cambio_account=build_cambio_account(session, entry), feedback=feedback,
+                                cambio_account=build_cambio_account(session, entry), feedback=feedback, saved_plans=saved_plans,
                                 air_quality=c_air)
 
     # async_refresh (not async_config_entry_first_refresh): a dead source must not block setup.

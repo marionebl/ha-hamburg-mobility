@@ -304,6 +304,54 @@
           "description": "Option id from the last plan."
         }
       }
+    },
+    "plan_save": {
+      "name": "Save plan",
+      "description": "Save the last plan (with the map geometry and any leg edits) under a name.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "Name"
+        },
+        "option_id": {
+          "name": "Option id",
+          "description": "Option id"
+        },
+        "id": {
+          "name": "Saved plan id",
+          "description": "Saved plan id"
+        }
+      }
+    },
+    "plans_saved": {
+      "name": "Saved plans",
+      "description": "List saved plans, newest first, without geometry.",
+      "fields": {
+        "limit": {
+          "name": "Limit",
+          "description": "Limit"
+        }
+      }
+    },
+    "plan_open": {
+      "name": "Open saved plan",
+      "description": "Make a saved plan the current plan. Nothing is booked.",
+      "fields": {
+        "id": {
+          "name": "Saved plan id",
+          "description": "Saved plan id"
+        }
+      }
+    },
+    "plan_delete": {
+      "name": "Delete saved plan",
+      "description": "Delete a saved plan.",
+      "fields": {
+        "id": {
+          "name": "Saved plan id",
+          "description": "Saved plan id"
+        }
+      }
     }
   }
 }

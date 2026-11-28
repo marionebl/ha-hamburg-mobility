@@ -107,10 +107,19 @@ class HamburgMobilityPanel extends HTMLElement {
       userName: this._hass.user?.name,
       editLegs: async (data) => { await this._hass.callService("hamburg_mobility", "edit_legs", data, undefined, false, true); await this._reload(); },
       resetLegs: async (data) => { await this._hass.callService("hamburg_mobility", "reset_legs", data, undefined, false, true); await this._reload(); },
+      savePlan: (data) => this._svc("plan_save", data),
+      listSaved: async () => ((await this._svc("plans_saved", {})).plans || []),
+      openPlan: async (data) => { await this._svc("plan_open", data); await this._reload(); },
+      deletePlan: (data) => this._svc("plan_delete", data),
       bookCambio: (proposal_id) => this._hass.callService("hamburg_mobility", "cambio_book", { proposal_id, confirm: true }, undefined, false, true),
       planTrip: (data) => this._plan(data),
       postFeedback: (body) => this._hass.callApi("POST", "hamburg_mobility/feedback", body),
     });
+  }
+
+  async _svc(service, data) {
+    const res = await this._hass.callService("hamburg_mobility", service, data, undefined, false, true);
+    return (res && res.response) || {};
   }
 
   async _useOsm(notice) {

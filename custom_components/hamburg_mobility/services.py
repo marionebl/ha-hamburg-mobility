@@ -1,6 +1,7 @@
 """Services that return response data (read by Claude through an MCP server)."""
 from __future__ import annotations
 
+import copy
 from datetime import datetime
 from typing import Any
 
@@ -20,6 +21,7 @@ from .core import (
 from .core.gbfs import GbfsStation
 from .core.geo import haversine_m
 from .core.rules import BERLIN
+from .saved_plans import strip_geometry, summary
 from .data import HmData, entry_contact, google_server_key, party_members, resolve_place, resolve_stop, settings
 
 _NETWORK_ERRORS = (TransitousError, aiohttp.ClientError, TimeoutError)
@@ -74,6 +76,13 @@ EDIT_LEGS_SCHEMA = vol.Schema({
     vol.Optional("duration_min"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
 })
 RESET_LEGS_SCHEMA = vol.Schema({vol.Required("option_id"): cv.string})
+PLAN_SAVE_SCHEMA = vol.Schema({
+    vol.Optional("name"): vol.All(cv.string, vol.Length(min=1, max=80)),
+    vol.Optional("option_id"): cv.string,
+    vol.Optional("id"): cv.string,
+})
+PLANS_SAVED_SCHEMA = vol.Schema({vol.Optional("limit", default=20): vol.All(vol.Coerce(int), vol.Range(min=1, max=50))})
+PLAN_ID_SCHEMA = vol.Schema({vol.Required("id"): cv.string})
 CAMBIO_BOOK_SCHEMA = vol.Schema({
     vol.Required("proposal_id"): cv.string,
     vol.Required("confirm"): cv.boolean,
@@ -209,6 +218,47 @@ async def _reset_legs(call: ServiceCall) -> ServiceResponse:
     d, option = _plan_option(call.hass, call.data["option_id"])
     reset_legs(option)
     return _edited_response(call.hass, d, option)
+
+
+async def _plan_save(call: ServiceCall) -> ServiceResponse:
+    p = call.data
+    d = _data(call.hass)
+    plan = d.last_plan
+    if plan is None:
+        raise ServiceValidationError("No plan to save, plan a trip first")
+    option_id = p.get("option_id")
+    if option_id is not None:
+        _plan_option(call.hass, option_id)
+    try:
+        record = await d.saved_plans.async_save(plan, p.get("name"), option_id, p.get("id"))
+    except KeyError as err:
+        raise ServiceValidationError(f"Unknown saved plan id {p['id']!r}") from err
+    plan["saved_id"] = record["id"]  # the panel sends it back, so a second Save overwrites this record
+    call.hass.bus.async_fire(EVENT_PLAN_UPDATED, {"options": len(plan["options"])})
+    return summary(record)
+
+
+async def _plans_saved(call: ServiceCall) -> ServiceResponse:
+    return {"plans": _data(call.hass).saved_plans.newest_first(call.data["limit"])}
+
+
+async def _plan_open(call: ServiceCall) -> ServiceResponse:
+    d = _data(call.hass)
+    record = d.saved_plans.get(call.data["id"])
+    if record is None:
+        raise ServiceValidationError(f"Unknown saved plan id {call.data['id']!r}")
+    d.last_plan = {**copy.deepcopy(record["plan"]), "saved_id": record["id"], "selected_option_id": record["selected_option_id"]}
+    call.hass.bus.async_fire(EVENT_PLAN_UPDATED, {"options": len(d.last_plan["options"])})
+    return {"id": record["id"], "name": record["name"], "selected_option_id": record["selected_option_id"],
+            "plan": strip_geometry(d.last_plan)}
+
+
+async def _plan_delete(call: ServiceCall) -> ServiceResponse:
+    try:
+        await _data(call.hass).saved_plans.async_delete(call.data["id"])
+    except KeyError as err:
+        raise ServiceValidationError(f"Unknown saved plan id {call.data['id']!r}") from err
+    return {"deleted": call.data["id"]}
 
 
 async def _trip_feedback(call: ServiceCall) -> ServiceResponse:
@@ -418,6 +468,10 @@ def async_register_services(hass: HomeAssistant) -> None:
         ("cambio_cancel", _cambio_cancel, CAMBIO_CANCEL_SCHEMA),
         ("edit_legs", _edit_legs, EDIT_LEGS_SCHEMA),
         ("reset_legs", _reset_legs, RESET_LEGS_SCHEMA),
+        ("plan_save", _plan_save, PLAN_SAVE_SCHEMA),
+        ("plans_saved", _plans_saved, PLANS_SAVED_SCHEMA),
+        ("plan_open", _plan_open, PLAN_ID_SCHEMA),
+        ("plan_delete", _plan_delete, PLAN_ID_SCHEMA),
         ("feedback_list", _feedback_list, FEEDBACK_LIST_SCHEMA),
     ):
         hass.services.async_register(DOMAIN, name, handler, schema=schema,
