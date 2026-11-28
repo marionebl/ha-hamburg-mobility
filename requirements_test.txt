@@ -1,0 +1,6 @@
+pytest
+pytest-asyncio
+aioresponses
+# aioresponses 0.7.9 breaks with aiohttp >= 3.13
+aiohttp<3.13
+holidays

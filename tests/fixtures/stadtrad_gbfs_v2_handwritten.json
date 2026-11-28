@@ -1,0 +1,14 @@
+{
+  "gbfs": {"last_updated": 1764352000, "ttl": 60, "version": "2.3", "data": {"en": {"feeds": [
+    {"name": "station_information", "url": "https://apis.deutschebahn.com/db-api-marketplace/apis/shared-mobility-gbfs/v2/de/StadtRadHamburg/station_information"},
+    {"name": "station_status", "url": "https://apis.deutschebahn.com/db-api-marketplace/apis/shared-mobility-gbfs/v2/de/StadtRadHamburg/station_status"}
+  ]}}},
+  "station_information": {"last_updated": 1764352000, "ttl": 60, "version": "2.3", "data": {"stations": [
+    {"station_id": "s1", "name": "Hoheluftbrücke", "lat": 53.5788, "lon": 9.9763, "capacity": 20},
+    {"station_id": "s2", "name": "Blankenese", "lat": 53.5590, "lon": 9.8060, "capacity": 12}
+  ]}},
+  "station_status": {"last_updated": 1764352000, "ttl": 60, "version": "2.3", "data": {"stations": [
+    {"station_id": "s1", "num_bikes_available": 7, "num_docks_available": 13, "is_installed": true, "is_renting": true, "is_returning": true, "last_reported": 1764352000},
+    {"station_id": "s2", "num_bikes_available": 0, "num_docks_available": 12, "is_installed": true, "is_renting": true, "is_returning": true, "last_reported": 1764352000}
+  ]}}
+}

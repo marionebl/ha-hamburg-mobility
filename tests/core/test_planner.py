@@ -1,0 +1,177 @@
+import json
+import re
+from datetime import datetime
+
+import aiohttp
+import pytest
+from aioresponses import CallbackResult, aioresponses
+from hm_core import PROFILES, plan_trip, plan_trip_result
+from hm_core.rules import BERLIN
+
+GEO = re.compile(r"https://api\.transitous\.org/api/v1/geocode.*")
+PLAN = re.compile(r"https://api\.transitous\.org/api/v6/plan.*")
+CAMBIO = "https://cwapi.cambio-carsharing.com/pub/HAM/stations"
+TUE = datetime(2026, 12, 1, 7, 30, tzinfo=BERLIN)
+SAT = datetime(2026, 12, 5, 7, 30, tzinfo=BERLIN)
+EMPTY = {"itineraries": [], "direct": []}
+
+
+@pytest.fixture
+async def session():
+    async with aiohttp.ClientSession() as s:
+        yield s
+
+
+@pytest.fixture
+def api(fixture):
+    """Mock all hosts with recorded responses; returns the list of plan query dicts."""
+    calls = []
+    state = {"date": "2026-12-01", "cambio": None}  # tests may replay the recording on another day
+
+    def load(name):
+        return json.loads(json.dumps(fixture(name)).replace("2026-12-01", state["date"]))
+
+    def plan(url, **kw):
+        q = dict(url.query)
+        calls.append(q)
+        if q.get("transitModes") == "":  # no transit: direct only
+            key = "plan_car.json" if q["directModes"] == "CAR" else "plan_bike.json"
+        elif q["preTransitModes"] == "BIKE":
+            key = "plan_bike_transit.json"
+        else:
+            key = "plan_transit.json"
+        return CallbackResult(payload=load(key))
+
+    def geocode(url, **kw):
+        text = url.query["text"]
+        key = {"Hoheluftbrücke": "geocode_hoheluft.json"}.get(text, "geocode_blankenese.json")
+        return CallbackResult(payload=fixture(key))
+
+    with aioresponses() as m:
+        m.get(GEO, callback=geocode, repeat=True)
+        m.get(PLAN, callback=plan, repeat=True)
+        m.get(CAMBIO, callback=lambda url, **kw: CallbackResult(
+            payload=state["cambio"] or fixture("cambio_stations.json")), repeat=True)
+        m.calls, m.state = calls, state
+        yield m
+
+
+async def test_tuesday_bike_transit_violates_and_ranks_last(session, api):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", TUE, False, "alone")
+    by = {}
+    for o in res.options:
+        by.setdefault(o.strategy, []).append(o)
+    bt = by["bike_transit"][0]
+    assert [r.rule_id for r in bt.violations] == ["bike_peak_hours"]
+    assert bt.legs[1].carries_bike and bt.legs[1].bike_kind == "bike"
+    assert "S1" in bt.summary and bt.summary.endswith("min, no transfers.")
+    # transit without a bike has no violation; options with violations come last
+    assert all(not o.violations for o in by["transit"])
+    first_bad = next(i for i, o in enumerate(res.options) if o.violations)
+    assert all(o.violations for o in res.options[first_bad:])
+    assert res.options[0].score < res.options[-1].score
+    assert len({o.id for o in res.options}) == len(res.options)
+    d = res.options[0].to_dict()  # JSON-serialisable
+    import json
+    json.dumps(res.to_dict())
+    assert d["legs"][0]["start"].startswith("2026-12-01T")
+
+
+async def test_saturday_bike_transit_has_no_violation(session, api):
+    api.state["date"] = "2026-12-05"  # replay the same S1 recording on a Saturday
+    opts = await plan_trip(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone")
+    bt = [o for o in opts if o.strategy == "bike_transit"]
+    assert bt and all(o.violations == [] for o in bt)
+
+
+async def test_at_most_four_plan_calls(session, api):
+    await plan_trip(session, "Hoheluftbrücke", "Blankenese", TUE, False, "alone")
+    assert len(api.calls) == 4  # transit, bike, bike_transit, car
+
+
+async def test_no_bike_profile_skips_bike_strategies(session, api):
+    from hm_core import Profile
+    p = Profile("walker", 1, 0, "none", 0)
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", TUE, False, p)
+    assert {o.strategy for o in res.options} <= {"transit", "car_share"}
+    assert not any(c.get("preTransitModes") == "BIKE" for c in api.calls)
+
+
+async def test_cargo_bike_family_parks_cargo_bike_at_station_when_no_van_has_seats(session, api):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "family")
+    bt = [o for o in res.options if o.strategy == "bike_transit"]
+    assert len(bt) == 1 and "cargo_bike_excluded" in [r.rule_id for r in bt[0].violations]
+    assert res.options[-1] is bt[0]
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    assert car.legs[0].carries_bike and not car.legs[1].carries_bike
+    assert "lock it at the station" in car.legs[1].provider_note
+    assert car.summary.endswith("bike stays at the station.")
+    assert car.violations == []
+
+
+async def test_car_share_for_adult_child_has_station_note_and_child_seat_warning(session, api):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "adult_child")
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    assert [l.category for l in car.legs] == ["bike", "car"]
+    assert "returns to this station" in car.legs[1].provider_note
+    assert "car_child_seat" in [w.rule_id for w in car.warnings]
+    assert car.legs[0].end == car.legs[1].start
+    assert car.violations == []
+    assert any(c.get("directModes") == "CAR" for c in api.calls)
+
+
+async def test_normal_bike_stays_at_station_when_only_small_cars(session, api):
+    api.state["cambio"] = [{"id": "x", "name": "Small only", "vehicleCount": 1,
+                            "geoposition": {"latitude": 53.5826, "longitude": 9.9766},
+                            "vehicleClasses": [{"id": "1", "displayName": "S Kleinwagen"}]}]
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone")
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    assert not car.legs[1].carries_bike
+    assert "lock it at the station" in car.legs[1].provider_note
+
+
+async def test_duplicate_itineraries_are_removed(session, api):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone")
+    keys = [(o.strategy, o.summary, o.start) for o in res.options]
+    assert len(keys) == len(set(keys))
+
+
+async def test_estate_takes_normal_bike_without_warning(session, api):
+    api.state["cambio"] = [{"id": "x", "name": "Estate", "vehicleCount": 1,
+                            "geoposition": {"latitude": 53.5826, "longitude": 9.9766},
+                            "vehicleClasses": [{"id": "1", "displayName": "S Kleinwagen"},
+                                               {"id": "2", "displayName": "M Kombi"}]}]
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone")
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    assert "M Kombi" in car.legs[1].provider_note
+    assert [w.rule_id for w in car.warnings if w.rule_id == "car_bike_fit"] == []
+
+
+async def test_cargo_bike_picks_van_when_it_has_enough_seats(session, api):
+    from hm_core import Profile
+    api.state["cambio"] = [{"id": "x", "name": "Van", "vehicleCount": 1,
+                            "geoposition": {"latitude": 53.5826, "longitude": 9.9766},
+                            "vehicleClasses": [{"id": "1", "displayName": "M Kombi"},
+                                               {"id": "2", "displayName": "L Transporter L"}]}]
+    p = Profile("couple_cargo", 2, 0, "cargo_bike", 1)
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, p)
+    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    assert "L Transporter L" in car.legs[1].provider_note
+    assert car.legs[1].carries_bike and car.legs[1].bike_kind == "cargo_bike"
+    assert car.violations == []  # HVV rules do not apply to a car leg
+
+
+async def test_arrive_by_ranks_by_latest_departure(session, api):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, True, "alone")
+    ok = [o for o in res.options if not o.violations]
+    assert [o.score for o in ok] == sorted(o.score for o in ok)
+    assert all(c["arriveBy"] == "true" for c in api.calls)
+
+
+async def test_strategy_failure_becomes_note_not_exception(session, fixture):
+    with aioresponses() as m:
+        m.get(GEO, payload=fixture("geocode_hoheluft.json"), repeat=True)
+        m.get(PLAN, status=500, repeat=True)
+        m.get(CAMBIO, payload=fixture("cambio_stations.json"), repeat=True)
+        res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", TUE, False, "alone")
+    assert any(n.startswith("transit: failed") for n in res.notes)

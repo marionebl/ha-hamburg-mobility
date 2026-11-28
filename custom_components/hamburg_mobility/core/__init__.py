@@ -1,0 +1,15 @@
+"""Pure-Python core of the hamburg_mobility integration (no homeassistant imports)."""
+from .cambio import CLASS_PROFILES, CambioClient, CambioStation, CapacityProfile, VehicleClass
+from .gbfs import GETAROUND_HAMBURG, STADTRAD_HAMBURG, GbfsClient, GbfsStation, GbfsVehicle
+from .models import PROFILES, Departure, Leg, Option, Place, Profile, RuleResult
+from .planner import TripResult, plan_trip, plan_trip_result
+from .rules import check_option, is_bike_restricted
+from .transitous import TransitousClient, TransitousError
+
+__all__ = [
+    "CLASS_PROFILES", "CambioClient", "CambioStation", "CapacityProfile", "VehicleClass",
+    "GETAROUND_HAMBURG", "STADTRAD_HAMBURG", "GbfsClient", "GbfsStation", "GbfsVehicle",
+    "PROFILES", "Departure", "Leg", "Option", "Place", "Profile", "RuleResult",
+    "TripResult", "plan_trip", "plan_trip_result", "check_option", "is_bike_restricted",
+    "TransitousClient", "TransitousError",
+]
