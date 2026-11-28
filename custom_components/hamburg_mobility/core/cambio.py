@@ -21,13 +21,14 @@ class CapacityProfile:
     seats: int
     bike: bool  # carries a normal bike (about 1.8 m) with seats folded
     cargo_bike: bool  # carries a cargo bike (about 2.4 m)
+    small_trunk: bool = False
 
 
 # Seats come from Cambio's open data descriptions where they state them
 # (GET cwapi.cambio-carsharing.com/opendata/v1/mandator/HAM/vehicles, checked 2026-11-28).
 # Everything else, and all load sizes (bike / cargo bike), are ASSUMPTIONS from typical models.
 CLASS_PROFILES: dict[str, CapacityProfile] = {
-    "S Kleinwagen": CapacityProfile(4, False, False),  # no description; seats assumed 4 (up!-sized)
+    "S Kleinwagen": CapacityProfile(5, False, False, small_trunk=True),  # 5 seats, small trunk: from the user
     "S E-Kleinwagen": CapacityProfile(5, False, False),  # no description; Corsa-e, named in station texts
     "M E-Kompakt": CapacityProfile(5, False, False),  # no description; ID.3-like, ~1.6 m load length folded
     "M Kombi": CapacityProfile(5, True, False),  # "5-Sitzer Kombi": 5 seats stated; ~1.8 m+ folded assumed

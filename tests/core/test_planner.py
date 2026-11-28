@@ -345,3 +345,13 @@ async def test_pickup_availability_period_starts_at_the_adults_pickup(session, a
         assert opt.availability["proposal_id"] == "near"
         assert opt.legs[0].end.strftime("%Y-%m-%dT%H:%M") == begin  # adult arrives at the station
     assert len(api.calls) <= 4
+
+
+async def test_family_in_small_car_gets_small_trunk_warning(session, api):
+    api.state["cambio"] = [{"id": "x", "name": "Small only", "vehicleCount": 1,
+                            "geoposition": {"latitude": 53.5826, "longitude": 9.9766},
+                            "vehicleClasses": [{"id": "1", "displayName": "S Kleinwagen"}]}]
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "family")
+    cars = [o for o in res.options if o.strategy == "car_share"]
+    assert cars, "a 5-seat small car must be offered to a family of four"
+    assert all("car_small_trunk" in [w.rule_id for w in o.warnings] for o in cars)

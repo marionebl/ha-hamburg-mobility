@@ -300,6 +300,10 @@ async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
             legs = [_estimate_leg(o, station, car.start - timedelta(seconds=walk_s), profile, use_bike), car]
         opt = _make_option("car_share", legs, profile)
         opt.variant, opt.availability = variant, availability
+        if CLASS_PROFILES.get(cls_name, _UNKNOWN_CLASS).small_trunk and profile.party_size >= 3:
+            opt.warnings.append(RuleResult(
+                "car_small_trunk", "warning", len(legs) - 1,
+                f"{cls_name} has a small trunk: little room for luggage next to an own child seat"))
         if pickup:
             a = legs[0]
             how = "bikes" if a.category == "bike" else "walks"
