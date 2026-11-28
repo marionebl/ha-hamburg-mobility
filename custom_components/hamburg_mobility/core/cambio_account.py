@@ -21,7 +21,8 @@ from .transitous import USER_AGENT
 
 BASE = "https://my.cambio-carsharing.de/cwapi"
 TOKEN_URL = f"{BASE}/cwLogin/login/oauth/token"
-RELATIONS_URL = f"{BASE}/cwLogin/login/self/relation"
+# The app builds {loginAPIURL}/login/self/relation with loginAPIURL=/cwapi/cwLogin/login: "login" twice.
+RELATIONS_URL = f"{BASE}/cwLogin/login/login/self/relation"
 BOOKING_API = f"{BASE}/be"
 CLIENT_ID = "cwMobil"
 CLIENT_SECRET = "2D587FCE-8146-4DE4-92E1-B1F7D630E267"  # public, in the web app's config
