@@ -381,16 +381,21 @@ def test_bike_that_comes_along_is_said_so_and_has_no_lock(browser):
     assert LOCK_D not in unquote(src)
 
 
-def test_locked_bike_is_said_so_with_a_lock_badge_on_the_marker(browser):
+LOCKED = "svg[data-icon=bike-locked]"
+
+
+def test_locked_bike_has_a_lock_bike_icon_not_a_text_line_or_warning(browser):
     car = _leg("car", 30, P[1], P[4], "Lenhartz", "Ziel", 612, distance_m=40000, carries_bike=False, provider_note="lock it at the station")
     plan = _bike_then(car)
     page = _page(browser, plan)
-    assert _texts(page, ".opt >> nth=0 >> .legs li .bikenote") == ["Bike locked at Lenhartz"]
-    d = page.eval_on_selector_all(".legs li .bikenote svg path", "els => els.map(e => e.getAttribute('d'))")
-    assert d and d[0].startswith(LOCK_D)
+    assert page.locator(f".opt >> nth=0 >> .legs li {LOCKED}").count() == 1  # bullet
+    assert page.locator(f".opt >> nth=0 >> .chips {LOCKED}").count() == 1  # chip
+    assert page.locator(".opt >> nth=0 >> [title='Bike locked at Lenhartz']").count() >= 1  # tooltip only
+    card = page.locator(".opt").first.inner_text()
+    assert "Bike locked" not in card and "lock it at the station" not in card
+    assert page.locator(".opt >> nth=0 >> .bikenote").count() == 0 and page.locator(".opt .locked, .opt .badge.w").count() == 0
     _card(page, 0).click(position={"x": 20, "y": 10})
-    assert _texts(page, ".opt >> nth=0 >> .conn .bikenote") == ["Bike locked at Lenhartz"]
-    assert "lock it at the station" not in page.locator(".opt").first.inner_text()
+    assert page.locator(f".opt >> nth=0 >> .conn {LOCKED}").count() == 1  # timeline
     marks = _leaflet_marks(page)
     assert len(marks["change"]) == 1 and _svg(marks["change"][0]["src"]).count(LOCK_D) == 1
     page = _page(browser, plan, google=True)

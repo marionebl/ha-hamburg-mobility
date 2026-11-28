@@ -57,19 +57,25 @@
   .hm .sep { opacity: .5; font-size: 12px; }
   .hm .from { font-size: 12px; color: var(--secondary-text-color, #757575); }
   .hm .legs { list-style: none; margin: 6px 0 2px; padding: 0; font-size: 13px; }
-  .hm .legs li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 24px; }
-  .hm .bikenote { flex-basis: 100%; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
+  .hm .legs li { min-height: 24px; }
+  .hm .lrow { display: flex; align-items: center; gap: 6px; min-height: 24px; flex-wrap: nowrap; }
+  .hm .lrow .chip { flex: none; }
+  .hm .ltext { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hm .ldur { flex: none; white-space: nowrap; margin-left: auto; }
+  .hm .legs .bikenote { margin-left: 24px; }
+  .hm .bikenote { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
   .hm .bikenote svg { width: 14px; height: 14px; fill: currentColor; }
   .hm .bikenote.along { color: #2e9e5b; }
-  .hm .bikenote.locked { color: #e53935; }
+  .hm .modeicon { display: inline-flex; vertical-align: middle; margin-right: 4px; color: var(--secondary-text-color, #757575); }
+  .hm .modeicon svg { width: 18px; height: 18px; fill: currentColor; }
   .hm .conn .what > .bikenote { margin-bottom: 4px; }
-  .hm .legs .chip.transit { flex: none; }
   .hm .opt.open .legs { display: none; } /* the timeline says the same with more detail */
   .hm .detail { display: none; }
   .hm .opt.open .detail { display: block; }
   .hm .opt:not(.open) .fb-controls { display: none; }
   .hm .steps { margin: 10px 0; }
-  .hm .step, .hm .conn { display: grid; grid-template-columns: 44px 12px 1fr; column-gap: 8px; }
+  .hm .step, .hm .conn { display: grid; grid-template-columns: 44px 12px minmax(0, 1fr); column-gap: 8px; }
+  .hm .step .where, .hm .conn .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hm .step .when { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 1px; }
   .hm .step .dot { box-sizing: border-box; width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; border: 3px solid var(--lc);
                    background: var(--card-background-color, #fff); }
@@ -110,7 +116,7 @@
   .hm .book-row .confirm-book { margin: 4px 0 6px; }
   .hm .book-err { color: #c62828; font-size: 12px; margin-top: 4px; }
   .hm .booked { font-weight: 600; color: #2e9e5b; }
-  .hm .modepick { display: inline-flex; margin-left: auto; }
+  .hm .modepick { display: inline-flex; margin-left: 6px; flex: none; }
   .hm .modepick button { min-height: 28px; min-width: 34px; padding: 0 6px; border-radius: 0; }
   .hm .modepick button:first-child { border-radius: 8px 0 0 8px; }
   .hm .modepick button:last-child { border-radius: 0 8px 8px 0; }
@@ -166,29 +172,42 @@
     const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
     return lum > 0.6 ? "#000" : "#fff";
   }
-  function icon(leg) {
-    return svgIcon(ICONS[ICON_OF[leg.category] || "train"]);
+  const isStadtrad = (leg) => leg.category === "bike" && leg.bike_kind === "stadtrad";
+  // Inner SVG (24x24) of a leg's mode icon. A StadtRAD ride is a bike inside a rounded square (a dock tile), clearly not the
+  // own bike; an own bike that stays behind gets a small lock (only in the panel, which has the card colour for its halo).
+  function glyph(leg, locked) {
+    const bike = ICONS.bike;
+    if (isStadtrad(leg)) {
+      return `<path fill-rule="evenodd" d="M4 2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm1.5 2A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 18.5 4h-13z"/>`
+        + `<g transform="translate(4.8,5.3) scale(.6)"><path d="${bike}"/></g>`;
+    }
+    const d = ICONS[ICON_OF[leg.category] || "train"];
+    if (!locked) return `<path d="${d}"/>`;
+    return `<path d="${d}"/><g transform="translate(11.5,11.5) scale(.55)"><path d="${ICONS.lock}" style="stroke:var(--card-background-color,#fff);stroke-width:3;paint-order:stroke"/></g>`;
   }
-  function svgIcon(d) {
+  function icon(leg, locked) {
+    const svg = svgFrom(glyph(leg, locked));
+    svg.dataset.icon = locked ? "bike-locked" : isStadtrad(leg) ? "stadtrad" : leg.category === "bike" ? "bike" : leg.category;
+    return svg;
+  }
+  function svgFrom(markup) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    svg.append(path);
+    svg.innerHTML = markup;
     return svg;
   }
+  const svgIcon = (d) => svgFrom(`<path d="${d}"/>`);
   // Marker image for a change of mode: from-icon, arrow, to-icon (line badges in their colour), as an SVG data URI
   // so the classic Google Marker and Leaflet's L.icon can both show it.
   function changeIcon(a, b, locked) {
     const esc = (t) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
     let x = 6, body = "";
     const part = (leg) => {
-      const d = ICONS[ICON_OF[leg.category] || "train"];
-      if (!isTransit(leg)) { body += `<g transform="translate(${x},5) scale(.83)" fill="#616161"><path d="${d}"/></g>`; x += 22; return; }
+      if (!isTransit(leg)) { body += `<g transform="translate(${x},5) scale(.83)" fill="#616161">${glyph(leg)}</g>`; x += 22; return; }
       const name = leg.line || "", w = 24 + 8 * name.length;
       body += `<rect x="${x}" y="5" width="${w}" height="20" rx="5" fill="${legColor(leg)}"/>`
-        + `<g transform="translate(${x + 3},7) scale(.67)" fill="${legTextColor(leg)}"><path d="${d}"/></g>`
+        + `<g transform="translate(${x + 3},7) scale(.67)" fill="${legTextColor(leg)}">${glyph(leg)}</g>`
         + `<text x="${x + 20}" y="20" font-family="sans-serif" font-size="12" font-weight="bold" fill="${legTextColor(leg)}">${esc(name)}</text>`;
       x += w;
     };
@@ -208,7 +227,7 @@
   const WALK_BELOW_S = 900;
   function walkableLeg(opt) {
     const k = opt.legs.map((l) => l.category).lastIndexOf("bike");
-    if (k < 0 || opt.legs[k].duration_s >= WALK_BELOW_S) return -1;
+    if (k < 0 || opt.legs[k].duration_s >= WALK_BELOW_S || isStadtrad(opt.legs[k])) return -1;
     return opt.legs.slice(k + 1).some((l) => l.carries_bike || l.category === "bike") ? -1 : k;
   }
   // The option as if leg k were walked (4.5 km/h): an opening leg starts earlier so it still ends when the next one starts,
@@ -233,14 +252,16 @@
   function bikeFate(opt) {
     const fate = new Map();
     opt.legs.forEach((leg, i) => {
-      if (leg.category !== "bike") return;
+      if (leg.category !== "bike" || isStadtrad(leg)) return; // a StadtRAD bike goes back to a dock, it is never locked
       const next = opt.legs.slice(i + 1).find((l) => !shortWalk(l));
-      if (next && next.category !== "bike") fate.set(next, { comes: !!next.carries_bike, at: leg.to_place.name });
+      if (next && next.category !== "bike") fate.set(next, { comes: !!next.carries_bike, at: leg.to_place.name, from: leg });
     });
     return fate;
   }
   const bikeText = (f) => (f.comes ? "Bike comes along" : `Bike locked at ${f.at}`);
-  const bikeNote = (f) => h("span", { class: `bikenote ${f.comes ? "along" : "locked"}` }, svgIcon(f.comes ? ICONS.bike : ICONS.lock), bikeText(f));
+  // Own bikes that stay behind: the ride's icon gets a lock (tooltip says where). "Bike comes along" stays a plain line.
+  const lockedBikes = (opt) => new Map([...bikeFate(opt).values()].filter((f) => !f.comes).map((f) => [f.from, f]));
+  const bikeNote = (f) => (f.comes ? h("span", { class: "bikenote along" }, svgIcon(ICONS.bike), bikeText(f)) : null);
   const PIN = "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z";
   const pinUrl = (color) => `data:image/svg+xml,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24"><path d="${PIN}" fill="${color}" stroke="#fff" stroke-width="1"/></svg>`)}`;
@@ -249,7 +270,7 @@
   const countedLegs = (opt) => opt.legs.filter((l) => !shortWalk(l));
   function labelIcon(leg) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="28" viewBox="0 0 36 28"><rect x="1" y="1" width="34" height="26" rx="13" fill="${legColor(leg)}" stroke="#fff" stroke-width="2"/>`
-      + `<g transform="translate(8,4) scale(.83)" fill="#fff"><path d="${ICONS[ICON_OF[leg.category] || "train"]}"/></g></svg>`;
+      + `<g transform="translate(8,4) scale(.83)" fill="#fff">${glyph(leg)}</g></svg>`;
     return { url: `data:image/svg+xml,${encodeURIComponent(svg)}`, w: 36, h: 28 };
   }
   // Point halfway along the route's length (flat approximation, fine at city scale).
@@ -698,15 +719,17 @@
     function chipRow(opt) {
       const row = h("div", { class: "chips" });
       const single = countedLegs(opt).length === 1;
-      const fate = bikeFate(opt);
+      const fate = bikeFate(opt), locked = lockedBikes(opt);
       let first = true;
       for (const leg of opt.legs) {
         if (shortWalk(leg)) continue;
         if (!first) row.append(h("span", { class: "sep" }, "›"));
         first = false;
         const chip = isTransit(leg) ? badge(leg)
-          : h("span", { class: `chip ${leg.category}` }, icon(leg), mins(leg) > 1 ? String(mins(leg)) : "");
-        if (fate.has(leg)) chip.title = bikeText(fate.get(leg));
+          : h("span", { class: `chip ${leg.category}` }, icon(leg, locked.has(leg)), mins(leg) > 1 ? String(mins(leg)) : "");
+        if (fate.has(leg) && fate.get(leg).comes) chip.title = bikeText(fate.get(leg));
+        if (locked.has(leg)) chip.title = bikeText(locked.get(leg)); // tooltip only, the icon says it
+        if (isStadtrad(leg)) chip.title = "StadtRAD";
         if (single && !isTransit(leg)) chip.style.color = legColor(leg); // same colour as the label on the map
         row.append(chip);
       }
@@ -723,15 +746,21 @@
     // One bullet per leg instead of a comma-separated sentence: mode icon (line badge for transit), then the text.
     function legList(opt) {
       const ul = h("ul", { class: "legs" });
-      const fate = bikeFate(opt);
+      const fate = bikeFate(opt), locked = lockedBikes(opt);
       opt.legs.forEach((leg, idx) => {
         if (shortWalk(leg)) return;
         const to = `to ${leg.to_place.name}`;
-        const text = isTransit(leg) ? `${to} · ${mins(leg)} min`
-          : leg.category === "walk" ? `Walk ${km(leg.distance_m)} · ${mins(leg)} min`
-          : `${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to} · ${mins(leg)} min`;
-        ul.append(h("li", {}, isTransit(leg) ? badge(leg) : h("span", { class: `chip ${leg.category}` }, icon(leg)), ` ${text}`, // space keeps textContent readable
-          idx === opt.hmPick ? modePick(opt) : null, fate.has(leg) ? bikeNote(fate.get(leg)) : null));
+        // One row per leg: icon, text (cut with an ellipsis when long), duration. The title keeps the full text.
+        const [main, took] = isTransit(leg) ? [to, `${mins(leg)} min`]
+          : leg.category === "walk" ? [`Walk ${km(leg.distance_m)}`, `${mins(leg)} min`]
+          : isStadtrad(leg) ? [`StadtRAD ${leg.from_place.name} → ${leg.to_place.name}`, `${mins(leg)} min`] // both docks; distance in the tooltip
+          : [`${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to}`, `${mins(leg)} min`];
+        const mark = isTransit(leg) ? badge(leg)
+          : h("span", { class: `chip ${leg.category}`, title: locked.has(leg) ? bikeText(locked.get(leg)) : "" }, icon(leg, locked.has(leg)));
+        ul.append(h("li", {},
+          h("div", { class: "lrow" }, mark, " ", h("span", { class: "ltext", title: isStadtrad(leg) ? `${main} · ${km(leg.distance_m)} · ${took}` : `${main} · ${took}` }, main),
+            h("span", { hidden: true }, " · "), h("span", { class: "ldur" }, took), idx === opt.hmPick ? modePick(opt) : null),
+          fate.has(leg) ? bikeNote(fate.get(leg)) : null));
       });
       return ul;
     }
@@ -753,22 +782,25 @@
     function stepList(opt) {
       const steps = h("div", { class: "steps" });
       const place = (when, name, leg, cls) => h("div", { class: `step ${cls || ""}`, style: `--lc:${legColor(leg)}` },
-        h("span", { class: "when" }, time(when)), h("span", { class: "dot" }), h("span", { class: "where" }, name));
-      const fate = bikeFate(opt);
+        h("span", { class: "when" }, time(when)), h("span", { class: "dot" }), h("span", { class: "where", title: name }, name));
+      const fate = bikeFate(opt), locked = lockedBikes(opt);
       opt.legs.forEach((leg, idx) => {
         steps.append(place(leg.start, leg.from_place.name, leg));
         let what;
         if (isTransit(leg)) {
           const n = leg.stops != null ? `${leg.stops} stop${leg.stops === 1 ? "" : "s"} · ` : "";
-          what = [badge(leg), leg.headsign ? `→ ${leg.headsign}` : "", h("div", { class: "note" }, `${n}${mins(leg)} min`)];
+          what = [badge(leg), leg.headsign ? ` → ${leg.headsign}` : "", h("div", { class: "note" }, `${n}${mins(leg)} min`)];
         } else {
           const label = leg.category === "walk" ? "Walk" : leg.category === "car" ? "Drive" : bikeName(leg);
-          what = [`${label} ${km(leg.distance_m)} · ${mins(leg)} min`];
+          what = [isStadtrad(leg) ? `StadtRAD ${leg.from_place.name} → ${leg.to_place.name} · ${mins(leg)} min` : `${label} ${km(leg.distance_m)} · ${mins(leg)} min`];
+        }
+        if (locked.has(leg) || isStadtrad(leg)) { // the ride's own icon in the timeline too
+          what.unshift(h("span", { class: "modeicon", title: locked.has(leg) ? bikeText(locked.get(leg)) : "StadtRAD" }, icon(leg, locked.has(leg))), " ");
         }
         if (idx === opt.hmPick) what.push(modePick(opt));
         if (fate.has(leg)) what.unshift(bikeNote(fate.get(leg)));
         steps.append(h("div", { class: `conn ${leg.category === "walk" ? "walk" : ""}`, style: `--lc:${legColor(leg)}` },
-          h("span", {}), h("span", { class: "rail" }), h("div", { class: "what" }, what)));
+          h("span", {}), h("span", { class: "rail" }), h("div", { class: "what", title: isStadtrad(leg) ? `${km(leg.distance_m)}` : "" }, what)));
       });
       const last = opt.legs[opt.legs.length - 1];
       steps.append(place(last.end, last.to_place.name, last, "end"));

@@ -31,13 +31,13 @@ def test_toggle_only_where_the_bike_is_not_needed_later_and_the_ride_is_short(br
 def test_choosing_walk_updates_leg_times_total_lock_and_map_style(browser):
     page = _page(browser, _plan())
     assert _texts(page, ".opt >> nth=0 >> .times") == ["10:00 – 10:58"] and _texts(page, ".opt >> nth=0 >> .total") == ["58 min"]
-    assert _texts(page, ".opt >> nth=0 >> .legs li .bikenote") == ["Bike locked at Lenhartz"]
+    assert page.locator(".opt >> nth=0 >> .legs li svg[data-icon=bike-locked]").count() == 1
     assert _leaflet_strokes(page)[0][0] == "#2e9e5b"
     page.locator(f".opt >> nth=0 >> {PICK} .pick-walk").click()
     assert _texts(page, ".opt >> nth=0 >> .legs li")[0] == "Walk 610 m · 9 min"
     assert _texts(page, ".opt >> nth=0 >> .times") == ["09:54 – 10:58"]  # the walk still ends when the car starts
     assert _texts(page, ".opt >> nth=0 >> .total") == ["1 h 4 min"]
-    assert page.locator(".opt >> nth=0 >> .bikenote").count() == 0
+    assert page.locator(".opt >> nth=0 >> svg[data-icon=bike-locked]").count() == 0
     assert page.locator(".opt >> nth=0 >> .chips .chip").first.get_attribute("class").split()[-1] == "walk"
     assert _texts(page, ".opt >> nth=0 >> .chips .chip")[0] == "9"
     assert _leaflet_strokes(page)[0][0] == "#757575"
@@ -46,7 +46,7 @@ def test_choosing_walk_updates_leg_times_total_lock_and_map_style(browser):
     assert "Walk 610 m · 9 min" in _texts(page, ".opt >> nth=0 >> .conn")[0]
     assert _texts(page, ".opt >> nth=0 >> .step .when")[0] == "09:54"
     page.locator(".opt >> nth=0 >> .conn .pick-bike").click()
-    assert _texts(page, ".opt >> nth=0 >> .times") == ["10:00 – 10:58"] and _texts(page, ".opt >> nth=0 >> .legs li .bikenote") == ["Bike locked at Lenhartz"]
+    assert _texts(page, ".opt >> nth=0 >> .times") == ["10:00 – 10:58"] and page.locator(".opt >> nth=0 >> .legs li svg[data-icon=bike-locked]").count() == 1
 
 
 def test_walking_a_single_bike_leg_moves_the_end_later(browser):
