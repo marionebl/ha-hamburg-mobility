@@ -51,6 +51,20 @@ async def test_plan_parses_real_response(session, fixture):
     assert q["time"] == "2026-12-01T06:30:00Z" and q["preTransitModes"] == "BIKE"
 
 
+async def test_plan_carries_line_colours_and_stop_counts(session, fixture):
+    with aioresponses() as m:
+        m.get(PLAN, payload=fixture("plan_transit.json"))
+        from hm_core import Place
+        res = await TransitousClient(session).plan(Place("A", 53.58, 9.97), Place("B", 53.55, 9.80),
+                                                   __import__("datetime").datetime(2026, 12, 1, 7, 30))
+    legs = {l.line: l for l in res.itineraries[0] if l.line}
+    u3 = legs["U3"].to_dict()
+    assert (u3["route_color"], u3["route_text_color"], u3["stops"]) == ("ffdc01", "000000", 5)  # 4 intermediates + alighting
+    assert legs["105"].to_dict()["route_color"] is None  # the feed gives this bus no colour
+    walk = next(l for l in res.itineraries[0] if l.category == "walk")
+    assert walk.to_dict()["stops"] is None
+
+
 async def test_user_agent_contains_contact(session, fixture):
     with aioresponses() as m:
         m.get(GEOCODE, payload=fixture("geocode_hoheluft.json"))

@@ -1,8 +1,23 @@
 /* Map rendering shared by the HA panel and tools/render_preview.py.
  * Classic script (sets globalThis.HmMap) so it can be inlined into a standalone page. */
 (function (root) {
-  const COLORS = ["#d81b60", "#1e88e5", "#43a047", "#fb8c00", "#8e24aa", "#00897b", "#6d4c41", "#546e7a"];
+  // Google shows alternatives in grey; only the selected option gets its leg colours.
+  const GREY = "#9e9e9e", WALK = "#757575", BIKE = "#2e9e5b", CAR = "#1e88e5";
+  const FALLBACK = { u_bahn: "#0067b0", s_bahn: "#00a650", a_bahn: "#f57c00", bus: "#c4161c", ferry: "#0098d4" };
+  const FALLBACK_OTHER = "#5d6770"; // regional and long-distance rail, unknown transit
+  // Material icons (24x24 paths).
+  const ICONS = {
+    walk: "M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7",
+    bike: "M15.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM5 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5zM10.8 10.5l2.4-2.4.8.8c1.3 1.3 3 2.1 5.1 2.1V9c-1.5 0-2.7-.6-3.6-1.5l-1.9-1.9c-.5-.4-1-.6-1.6-.6s-1.1.2-1.4.6L7.8 8.4c-.4.4-.6.9-.6 1.4 0 .6.2 1.1.6 1.4L11 14v5h2v-6.2l-2.2-2.3zM19 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5z",
+    car: "M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z",
+    bus: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
+    subway: "M12 2c-4.42 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h2.23l2-2H14l2 2h2v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-7H6V6h5v4zm2 0V6h5v4h-5zm3.5 7c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z",
+    train: "M4 15.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V5c0-3.5-3.58-4-8-4s-8 .5-8 4v10.5zm8 1.5c-.83 0-1.5-.67-1.5-1.5S11.17 14 12 14s1.5.67 1.5 1.5S12.83 17 12 17zm6-7H6V5h12v5z",
+    ferry: "M20 21c-1.39 0-2.78-.47-4-1.32-2.44 1.71-5.56 1.71-8 0C6.78 20.53 5.39 21 4 21H2v2h2c1.38 0 2.74-.35 4-.99 2.52 1.29 5.48 1.29 8 0 1.26.65 2.62.99 4 .99h2v-2h-2zM3.95 19H4c1.6 0 3.02-.88 4-2 .98 1.12 2.4 2 4 2s3.02-.88 4-2c.98 1.12 2.4 2 4 2h.05l1.89-6.68c.08-.26.06-.54-.06-.78s-.34-.42-.6-.5L20 10.62V6c0-1.1-.9-2-2-2h-3V1H9v3H6c-1.1 0-2 .9-2 2v4.62l-1.29.42c-.26.08-.48.26-.6.5s-.14.52-.05.78L3.95 19zM6 6h12v3.97L12 8 6 9.97V6z",
+  };
+  const ICON_OF = { walk: "walk", bike: "bike", car: "car", u_bahn: "subway", bus: "bus", ferry: "ferry" }; // other categories: train
   const STRATEGY = { transit: "Transit", bike: "Bike", bike_transit: "Bike + transit", car_share: "Car share" };
+  const hex = (c) => (c ? `#${c}` : null);
   const CSS = `
   :host, .hm-root { display: block; height: 100%; }
   /* HA gives custom panels no definite height, so 100% collapsed; fill the viewport instead. */
@@ -25,11 +40,37 @@
   .hm h2 { margin: 0 0 8px; font-size: 16px; }
   .hm .meta { font-size: 12px; opacity: .75; margin-bottom: 8px; }
   .hm .err { background: #fff3e0; color: #7a4b00; border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; font-size: 12px; }
-  .hm .opt { border: 2px solid transparent; border-left: 6px solid var(--c); border-radius: 8px; padding: 8px 10px;
-             margin-bottom: 8px; cursor: pointer; background: rgba(128,128,128,.1); }
-  .hm .opt.sel { border-color: var(--c); background: rgba(128,128,128,.2); }
-  .hm .opt .t { font-weight: 600; }
-  .hm .opt .s { margin: 2px 0 4px; font-size: 13px; }
+  .hm .opt { border: 2px solid transparent; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer;
+             background: rgba(128,128,128,.1); }
+  .hm .opt.sel { border-color: var(--primary-color, #1e88e5); background: rgba(128,128,128,.16); }
+  .hm .opt .head { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 15px; }
+  .hm .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: 6px 0 4px; }
+  .hm .chip { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; line-height: 20px; }
+  .hm .chip svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+  .hm .chip.walk, .hm .chip.bike, .hm .chip.car { color: var(--secondary-text-color, #757575); }
+  .hm .chip.transit { border-radius: 5px; padding: 1px 6px 1px 4px; font-weight: 600; }
+  .hm .chip.transit svg { width: 16px; height: 16px; }
+  .hm .sep { opacity: .5; font-size: 12px; }
+  .hm .from { font-size: 12px; color: var(--secondary-text-color, #757575); }
+  .hm .legs { list-style: none; margin: 6px 0 2px; padding: 0; font-size: 13px; }
+  .hm .legs li { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+  .hm .legs .chip.transit { flex: none; }
+  .hm .opt.open .legs { display: none; } /* the timeline says the same with more detail */
+  .hm .detail { display: none; }
+  .hm .opt.open .detail { display: block; }
+  .hm .opt:not(.open) .fb-controls { display: none; }
+  .hm .steps { margin: 10px 0; }
+  .hm .step, .hm .conn { display: grid; grid-template-columns: 44px 12px 1fr; column-gap: 8px; }
+  .hm .step .when { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+  .hm .step .dot { box-sizing: border-box; width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; border: 3px solid var(--lc);
+                   background: var(--card-background-color, #fff); }
+  .hm .step .where { font-weight: 600; }
+  .hm .conn .rail { margin-left: 4px; width: 0; border-left: 4px solid var(--lc); }
+  .hm .conn.walk .rail { border-left: 4px dotted var(--lc); }
+  .hm .conn .what { padding: 6px 0 8px; font-size: 13px; }
+  .hm .conn .note { font-size: 12px; color: var(--secondary-text-color, #757575); }
+  .hm .conn .chip.transit { margin-right: 4px; }
+  .hm .summary { font-size: 12px; color: var(--secondary-text-color, #757575); margin-top: 8px; }
   .hm .badge { display: block; border-radius: 4px; padding: 2px 6px; margin-top: 3px; font-size: 12px; color: #fff; }
   .hm .badge.v { background: #c62828; }
   .hm .badge.w { background: #ef8f00; }
@@ -76,7 +117,62 @@
   }
   const time = (iso) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
   const dateShort = (iso) => new Date(iso).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" });
-  const dur = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : `${Math.round(s / 60)} min`);
+  const dur = (s) => {
+    const m = Math.round(s / 60);
+    return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`;
+  };
+  const km = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
+  const isTransit = (leg) => !["walk", "bike", "car"].includes(leg.category);
+  const mins = (leg) => Math.round(leg.duration_s / 60);
+  const shortWalk = (leg) => leg.category === "walk" && leg.duration_s < 120; // Google leaves these out
+
+  function legColor(leg) {
+    if (leg.category === "walk") return WALK;
+    if (leg.category === "bike") return BIKE;
+    if (leg.category === "car") return CAR;
+    return hex(leg.route_color) || FALLBACK[leg.category] || FALLBACK_OTHER;
+  }
+  // Text on a feed colour: the feed's own, else black or white by luminance.
+  function legTextColor(leg) {
+    if (leg.route_text_color) return hex(leg.route_text_color);
+    const n = parseInt(legColor(leg).slice(1), 16);
+    const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+    return lum > 0.6 ? "#000" : "#fff";
+  }
+  function icon(leg) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", ICONS[ICON_OF[leg.category] || "train"]);
+    svg.append(path);
+    return svg;
+  }
+  // Marker image for a change of mode: from-icon, arrow, to-icon (line badges in their colour), as an SVG data URI
+  // so the classic Google Marker and Leaflet's L.icon can both show it.
+  function changeIcon(a, b) {
+    const esc = (t) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    let x = 6, body = "";
+    const part = (leg) => {
+      const d = ICONS[ICON_OF[leg.category] || "train"];
+      if (!isTransit(leg)) { body += `<g transform="translate(${x},5) scale(.83)" fill="#616161"><path d="${d}"/></g>`; x += 22; return; }
+      const name = leg.line || "", w = 24 + 8 * name.length;
+      body += `<rect x="${x}" y="5" width="${w}" height="20" rx="5" fill="${legColor(leg)}"/>`
+        + `<g transform="translate(${x + 3},7) scale(.67)" fill="${legTextColor(leg)}"><path d="${d}"/></g>`
+        + `<text x="${x + 20}" y="20" font-family="sans-serif" font-size="12" font-weight="bold" fill="${legTextColor(leg)}">${esc(name)}</text>`;
+      x += w;
+    };
+    part(a);
+    body += `<text x="${x + 3}" y="21" font-family="sans-serif" font-size="14" fill="#444">&#8594;</text>`;
+    x += 22;
+    part(b);
+    const w = x + 6;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="30" viewBox="0 0 ${w} 30"><rect x="1" y="1" width="${w - 2}" height="28" rx="14" fill="#fff" stroke="#444" stroke-width="2"/>${body}</svg>`;
+    return { url: `data:image/svg+xml,${encodeURIComponent(svg)}`, w, h: 30 };
+  }
+  function badge(leg) {
+    return h("span", { class: "chip transit", style: `background:${legColor(leg)};color:${legTextColor(leg)}` }, icon(leg), leg.line || "");
+  }
 
   function legLine(leg) {
     const pts = leg.geometry && leg.geometry.length > 1 ? leg.geometry
@@ -117,13 +213,33 @@
         groups.push(g);
         return groups.length - 1;
       },
-      line(opt, pts, color, dashed, tip) {
-        L.polyline(pts, { color, weight: 3, opacity: 0.35, dashArray: dashed ? "2 8" : null }).bindTooltip(tip).addTo(groups[opt]);
+      line(opt, pts, color, dotted, tip, pick) {
+        const l = L.polyline(pts, { color: GREY, weight: 4, opacity: 0.9, lineCap: "round", lineJoin: "round", dashArray: dotted ? "1 9" : null });
+        l.hmColor = color; l.hmDotted = dotted;
+        l.bindTooltip(tip).on("click", () => pick(opt));
+        l.addTo(groups[opt]);
+      },
+      // White circle at a change of leg; only visible while its option is selected.
+      junction(opt, lat, lon, change) {
+        if (change) {
+          const m = L.marker([lat, lon], { opacity: 0, interactive: false, keyboard: false,
+            icon: L.icon({ iconUrl: change.url, iconSize: [change.w, change.h], iconAnchor: [change.w / 2, change.h / 2] }) });
+          m.hmJunction = true;
+          m.addTo(groups[opt]);
+          return;
+        }
+        const c = L.circleMarker([lat, lon], { radius: 5, color: "#444", weight: 2, fillColor: "#fff", fillOpacity: 0, opacity: 0, interactive: false });
+        c.hmJunction = true;
+        c.addTo(groups[opt]);
       },
       resetOptions() { groups.length = 0; },
       style(opt, on) {
-        groups[opt].eachLayer((l) => l.setStyle({ weight: on ? 7 : 3, opacity: on ? 0.95 : 0.35 }));
-        if (on) groups[opt].bringToFront();
+        groups[opt].eachLayer((l) => {
+          if (l.hmJunction && l.setOpacity) l.setOpacity(on ? 1 : 0);
+          else if (l.hmJunction) l.setStyle({ opacity: on ? 1 : 0, fillOpacity: on ? 1 : 0 });
+          else l.setStyle({ color: on ? l.hmColor : GREY, weight: on ? (l.hmDotted ? 6 : 7) : 4, opacity: on ? 1 : 0.9 });
+        });
+        if (on) groups[opt].bringToFront(); // junctions were added last, so they stay on top
       },
       fitOption(opt) { map.fitBounds(groups[opt].getBounds(), pad()); },
       fitTrip() {
@@ -169,10 +285,18 @@
     const add = (layer, o) => { items[layer].push(o); o.setMap(visible[layer] ? map : null); return o; };
     const bounds = (lines) => {
       const b = new gm.LatLngBounds();
-      for (const l of lines) l.getPath().forEach((p) => b.extend(p));
+      for (const l of lines) if (!l.hmJunction) l.getPath().forEach((p) => b.extend(p));
       return b;
     };
     // Keep the route clear of the floating panel on the right.
+    // Dotted lines are a row of circle symbols (the line itself is invisible).
+    const paint = (l, on) => {
+      const color = on ? l.hmColor : GREY, w = on ? 7 : 4;
+      if (l.hmDotted) {
+        l.setOptions({ strokeOpacity: 0, icons: [{ icon: { path: gm.SymbolPath.CIRCLE, fillColor: color, fillOpacity: 1, strokeWeight: 0, scale: w / 2 + 1 }, offset: "0", repeat: "12px" }] });
+      } else l.setOptions({ strokeColor: color, strokeWeight: w, strokeOpacity: on ? 1 : 0.9 });
+      l.setOptions({ zIndex: on ? 2 : 1 });
+    };
     const fit = (b) => { if (!b.isEmpty()) map.fitBounds(b, { top: 30, bottom: 30, left: 30, right: 30 + rightPad() }); };
     return {
       map,
@@ -191,23 +315,29 @@
         popup(m, text, false);
       },
       option() { optionLines.push([]); return optionLines.length - 1; },
-      line(opt, pts, color, dashed, tip) {
-        const base = { strokeColor: color, strokeWeight: 3, strokeOpacity: 0.35 };
-        const l = add("Trip options", new gm.Polyline({
-          path: pts.map(([a, b]) => ll(a, b)),
-          ...(dashed ? { strokeOpacity: 0, icons: [{ icon: { path: "M 0,-1 0,1", strokeColor: color, strokeOpacity: 0.35, scale: 3 }, offset: "0", repeat: "10px" }] } : base),
-        }));
-        l.hmDashed = dashed; l.hmColor = color;
-        popup(l, tip, true);
+      line(opt, pts, color, dotted, tip, pick) {
+        const l = add("Trip options", new gm.Polyline({ path: pts.map(([a, b]) => ll(a, b)) }));
+        l.hmDotted = dotted; l.hmColor = color; l.hmOn = false;
+        // A grey route selects its option; the selected one shows its description.
+        l.addListener("click", (e) => {
+          if (!l.hmOn) { pick(opt); return; }
+          info.setContent(document.createTextNode(tip)); info.setPosition(e.latLng); info.open({ map });
+        });
         optionLines[opt].push(l);
+        paint(l, false);
+      },
+      junction(opt, lat, lon, change) {
+        const icon = change
+          ? { url: change.url, scaledSize: new gm.Size(change.w, change.h), anchor: new gm.Point(change.w / 2, change.h / 2) }
+          : { path: gm.SymbolPath.CIRCLE, scale: 5, fillColor: "#fff", fillOpacity: 1, strokeColor: "#444", strokeWeight: 2 };
+        const m = add("Trip options", new gm.Marker({ position: ll(lat, lon), visible: false, zIndex: 3, icon }));
+        m.hmJunction = true;
+        optionLines[opt].push(m);
       },
       resetOptions() { optionLines.length = 0; },
       style(opt, on) {
         for (const l of optionLines[opt]) {
-          const w = on ? 7 : 3, o = on ? 0.95 : 0.35;
-          if (l.hmDashed) l.setOptions({ icons: [{ icon: { path: "M 0,-1 0,1", strokeColor: l.hmColor, strokeOpacity: o, scale: w }, offset: "0", repeat: "10px" }] });
-          else l.setOptions({ strokeWeight: w, strokeOpacity: o });
-          l.setOptions({ zIndex: on ? 2 : 1 });
+          if (l.hmJunction) l.setVisible(on); else { l.hmOn = on; paint(l, on); }
         }
       },
       fitOption(opt) { fit(bounds(optionLines[opt])); },
@@ -238,7 +368,7 @@
       value: saved.when && saved.when >= nextFive() ? saved.when : nextFive() });
     const party = h("select", { name: "profile" }, PROFILES.map(([id, label]) => h("option", { value: id, textContent: label })));
     party.value = PROFILES.some(([id]) => id === saved.profile) ? saved.profile : "alone";
-    const returnAt = h("input", { type: "datetime-local", name: "return_at", value: saved.return_at || "" });
+    const returnAt = h("input", { type: "datetime-local", name: "return_leave_at", value: saved.return_leave_at || "" });
     let arriveBy = !!saved.arrive_by;
     const depart = h("button", { type: "button", textContent: "Depart" });
     const arrive = h("button", { type: "button", textContent: "Arrive by" });
@@ -254,7 +384,7 @@
     function save() {
       try {
         localStorage.setItem(FORM_KEY, JSON.stringify({ origin: from.value, destination: to.value, when: when.value,
-          arrive_by: arriveBy, profile: party.value, return_at: returnAt.value }));
+          arrive_by: arriveBy, profile: party.value, return_leave_at: returnAt.value }));
       } catch (e) { /* storage may be blocked */ }
     }
 
@@ -262,7 +392,7 @@
       h("div", { class: "row" }, lab("From", from), lab("To", to)),
       h("div", { class: "seg" }, depart, arrive),
       lab("Date and time", when), lab("Travel party", party),
-      lab("Return at (optional)", returnAt, "For Cambio availability"), go, err, notes);
+      lab("Return trip: leave at", returnAt, "When you leave the destination; sets the Cambio booking end"), go, err, notes);
     form.addEventListener("input", save);
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -270,7 +400,7 @@
       save();
       const data = { destination: to.value.trim(), when: serviceTime(when.value), arrive_by: arriveBy, profile: party.value };
       if (from.value.trim()) data.origin = from.value.trim();
-      if (returnAt.value) data.return_at = serviceTime(returnAt.value);
+      if (returnAt.value) data.return_leave_at = serviceTime(returnAt.value);
       go.disabled = true; go.textContent = "Planning...";
       err.textContent = "";
       try {
@@ -334,14 +464,20 @@
       }
     }
 
-    function select(i) {
+    // Clicking the selected card again folds it; any other click selects and unfolds.
+    function select(i, fit = true) {
+      const reopen = i === selected && fit;
       selected = i;
       const n = (planOptions || []).length;
       for (let j = 0; j < n; j++) view.style(j, j === i);
-      list.querySelectorAll(".opt").forEach((el, j) => el.classList.toggle("sel", j === i));
-      if (i != null && i < n) view.fitOption(i);
+      list.querySelectorAll(".opt").forEach((el, j) => {
+        el.classList.toggle("sel", j === i);
+        el.classList.toggle("open", j === i && fit && !(reopen && el.classList.contains("open")));
+      });
+      if (i != null && i < n && fit) view.fitOption(i);
     }
 
+    const pick = (i) => select(i);
     let planOptions = [];
     function drawPlan(plan) {
       view.clear("Trip options");
@@ -349,12 +485,15 @@
       planOptions = plan ? plan.options : [];
       if (!plan) return;
       plan.options.forEach((opt, i) => {
-        const color = COLORS[i % COLORS.length];
         const g = view.option();
-        for (const leg of opt.legs) {
-          view.line(g, legLine(leg), color, leg.category === "walk",
-            `${leg.line || leg.category}: ${leg.from_place.name} to ${leg.to_place.name}`);
-        }
+        let prev = null; // previous leg that counts (short walks do not)
+        opt.legs.forEach((leg, k) => {
+          view.line(g, legLine(leg), legColor(leg), leg.category === "walk",
+            `${leg.line || leg.category}: ${leg.from_place.name} to ${leg.to_place.name}`, pick);
+          const change = prev && !shortWalk(leg) && prev.category !== leg.category ? changeIcon(prev, leg) : null;
+          if (k > 0) view.junction(g, leg.from_place.lat, leg.from_place.lon, change);
+          if (!shortWalk(leg)) prev = leg;
+        });
       });
       for (const [p, label] of [[plan.origin, "Start"], [plan.destination, "Destination"]]) {
         view.pin(p.lat, p.lon, label, `${label}: ${p.name}`);
@@ -400,8 +539,69 @@
         form.replaceChildren(comment, h("div", { class: "fb-actions" }, no, yes, cancel), err);
         comment.focus();
       });
-      box.append(open, form, notes);
+      box.append(h("div", { class: "fb-controls" }, open, form), notes); // saved comments stay visible when folded
       return box;
+    }
+
+    // Mode icons and line badges; Google leaves out walks under 2 minutes.
+    function chipRow(opt) {
+      const row = h("div", { class: "chips" });
+      let first = true;
+      for (const leg of opt.legs) {
+        if (shortWalk(leg)) continue;
+        if (!first) row.append(h("span", { class: "sep" }, "›"));
+        first = false;
+        if (isTransit(leg)) row.append(badge(leg));
+        else row.append(h("span", { class: `chip ${leg.category}` }, icon(leg), mins(leg) > 1 ? String(mins(leg)) : ""));
+      }
+      return row;
+    }
+
+    function fromLine(opt) {
+      const ride = opt.legs.find(isTransit);
+      if (ride) return `${time(ride.start)} from ${ride.from_place.name}`;
+      const main = opt.legs.reduce((a, b) => (b.duration_s > a.duration_s ? b : a));
+      return `${main.category === "car" ? "Drive" : bikeName(main)} · ${km(main.distance_m)}`;
+    }
+
+    // One bullet per leg instead of a comma-separated sentence: mode icon (line badge for transit), then the text.
+    function legList(opt) {
+      const ul = h("ul", { class: "legs" });
+      for (const leg of opt.legs) {
+        if (shortWalk(leg)) continue;
+        const to = `to ${leg.to_place.name}`;
+        const text = isTransit(leg) ? `${to} · ${mins(leg)} min`
+          : leg.category === "walk" ? `Walk ${km(leg.distance_m)} · ${mins(leg)} min`
+          : `${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to} · ${mins(leg)} min`;
+        ul.append(h("li", {}, isTransit(leg) ? badge(leg) : h("span", { class: `chip ${leg.category}` }, icon(leg)), ` ${text}`)); // space keeps textContent readable
+      }
+      return ul;
+    }
+
+    const bikeName = (leg) => ({ cargo_bike: "Cargo bike", stadtrad: "StadtRAD" }[leg.bike_kind] || "Bike");
+
+    // Vertical timeline: a row per leg start, a connector per leg, and the arrival.
+    function stepList(opt) {
+      const steps = h("div", { class: "steps" });
+      const place = (when, name, leg, cls) => h("div", { class: `step ${cls || ""}`, style: `--lc:${legColor(leg)}` },
+        h("span", { class: "when" }, time(when)), h("span", { class: "dot" }), h("span", { class: "where" }, name));
+      for (const leg of opt.legs) {
+        steps.append(place(leg.start, leg.from_place.name, leg));
+        let what;
+        if (isTransit(leg)) {
+          const n = leg.stops != null ? `${leg.stops} stop${leg.stops === 1 ? "" : "s"} · ` : "";
+          what = [badge(leg), leg.headsign ? `→ ${leg.headsign}` : "", h("div", { class: "note" }, `${n}${mins(leg)} min`)];
+        } else {
+          const label = leg.category === "walk" ? "Walk" : leg.category === "car" ? "Drive" : bikeName(leg);
+          what = [`${label} ${km(leg.distance_m)} · ${mins(leg)} min`];
+        }
+        if (leg.provider_note) what.push(h("div", { class: "note" }, leg.provider_note));
+        steps.append(h("div", { class: `conn ${leg.category === "walk" ? "walk" : ""}`, style: `--lc:${legColor(leg)}` },
+          h("span", {}), h("span", { class: "rail" }), h("div", { class: "what" }, what)));
+      }
+      const last = opt.legs[opt.legs.length - 1];
+      steps.append(place(last.end, last.to_place.name, last, "end"));
+      return steps;
     }
 
     function drawList(data) {
@@ -419,12 +619,15 @@
         `${plan.origin.name} to ${plan.destination.name}` + (plan.profile ? ` (${plan.profile})` : "")));
       if (!trip) for (const n of plan.notes || []) list.append(h("div", { class: "meta" }, n)); // the form shows them otherwise
       plan.options.forEach((opt, i) => {
-        const color = COLORS[i % COLORS.length];
-        const el = h("div", { class: "opt", style: `--c:${color}` },
-          h("div", { class: "t" }, `${STRATEGY[opt.strategy] || opt.strategy}: ${dateShort(opt.start)} ${time(opt.start)}-${time(opt.end)} (${dur(opt.duration_s)})`),
-          h("div", { class: "s" }, opt.summary),
+        const el = h("div", { class: "opt" },
+          h("div", { class: "head" }, h("span", { class: "times" }, `${time(opt.start)} – ${time(opt.end)}`), h("span", { class: "total" }, dur(opt.duration_s))),
+          chipRow(opt),
+          h("div", { class: "from" }, fromLine(opt)),
+          opt.strategy === "car_share" && plan.cambio_return_at ? h("div", { class: "from booking" }, `Cambio booking until ${time(plan.cambio_return_at)}`) : null,
+          legList(opt),
           (opt.violations || []).map((r) => h("span", { class: "badge v" }, r.message)),
           (opt.warnings || []).map((r) => h("span", { class: "badge w" }, r.message)),
+          h("div", { class: "detail" }, stepList(opt)),
           opts.postFeedback ? feedbackUi(opt, (data.feedback || []).filter((f) => f.option_id === opt.id).reverse()) : null);
         el.addEventListener("click", () => select(i));
         list.append(el);
@@ -440,10 +643,10 @@
         drawList(data);
         if (trip) trip.show(data.plan);
         selected = null;
-        if (data.plan) view.fitTrip();
+        if (data.plan) { select(0, false); view.fitTrip(); } // the first option is shown in colour, folded
       },
     };
   }
 
-  root.HmMap = { mount, COLORS };
+  root.HmMap = { mount };
 })(globalThis);

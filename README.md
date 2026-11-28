@@ -3,7 +3,7 @@
 Plan multimodal trips in Hamburg and see car- and bike-sharing on a map.
 
 - Services that return data, so an assistant (for example Claude through an MCP server that can call Home Assistant services) can plan trips: public transport (HVV and others), own bike, bike plus transit, and Cambio car sharing, with the HVV bike rules applied.
-- A "Mobility" sidebar panel: Cambio stations, Getaround cars, StadtRAD (with a key) and the last planned trip, one colour per option, with rule violations (red) and warnings (amber).
+- A "Mobility" sidebar panel: Cambio stations, Getaround cars, StadtRAD (with a key) and the last planned trip laid out like Google Maps directions: each option is a card with its time range, duration and a chain of leg chips (mode icons, line badges in the feed's line colours), rule violations (red) and warnings (amber). Click a card for the step timeline (stops, headsign, walking distance). On the map the selected option is drawn in colour and the others in grey; click a grey route to select it. Where the mode changes (for example bike to train), the selected option shows a marker with both mode icons.
 - A trip form above the option list in the panel (from, to, date and time, depart or arrive by, travel party, optional return time for Cambio availability). "Plan" calls `plan_trip`; the options and map update, errors show under the form, and the last inputs are remembered in the browser. On a phone it folds into "New trip" once a plan is shown.
 - Optional departure sensors per stop.
 
@@ -59,6 +59,7 @@ data:
   arrive_by: false
   profile: adult_child
   include_geometry: false      # route polylines are large; the map always has them
+  return_leave_at: "2026-12-05 18:00:00"  # optional: when you leave the destination; sets the Cambio booking end (the panel form sends this)
   return_at: "2026-12-05 18:00:00"  # optional: when the Cambio car comes back; see Cambio account
 ```
 

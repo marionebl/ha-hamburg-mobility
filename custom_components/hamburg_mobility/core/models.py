@@ -53,6 +53,9 @@ class Leg(_Serializable):
     bike_kind: str | None = None  # bike | cargo_bike | stadtrad, set when carries_bike
     geometry: list[list[float]] = field(default_factory=list)  # [[lat, lon], ...]
     provider_note: str | None = None
+    route_color: str | None = None  # hex without '#', from the feed; None when the agency gives none
+    route_text_color: str | None = None
+    stops: int | None = None  # stops ridden, excluding the boarding stop (transit only)
 
 
 @dataclass

@@ -69,6 +69,10 @@ def parse_leg(raw: dict[str, Any], labels: dict[str, str] | None = None) -> Leg:
         line=line if mode not in ("WALK", "BIKE", "CAR") else None,
         headsign=raw.get("headsign") or None,
         geometry=geometry,
+        route_color=raw.get("routeColor") or None,
+        route_text_color=raw.get("routeTextColor") or None,
+        # MOTIS lists only the stops between boarding and alighting, so riding N stops means N-1 intermediates.
+        stops=len(raw["intermediateStops"]) + 1 if raw.get("intermediateStops") is not None else None,
     )
 
 
