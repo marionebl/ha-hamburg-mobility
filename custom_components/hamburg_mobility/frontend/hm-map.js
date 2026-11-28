@@ -5,11 +5,14 @@
   const STRATEGY = { transit: "Transit", bike: "Bike", bike_transit: "Bike + transit", car_share: "Car share" };
   const CSS = `
   :host, .hm-root { display: block; height: 100%; }
-  .hm { display: grid; grid-template-columns: 1fr 380px; height: 100%; min-height: 360px;
+  /* HA gives custom panels no definite height, so 100% collapsed; fill the viewport instead. */
+  .hm { display: grid; grid-template-columns: 1fr 380px; height: 100vh; height: 100dvh; min-height: 360px;
         font: 14px/1.4 system-ui, sans-serif; color: var(--primary-text-color, #212121);
         background: var(--primary-background-color, #fff); }
   .hm .map { height: 100%; min-height: 360px; z-index: 0; }
-  .hm .side { overflow-y: auto; padding: 12px; border-left: 1px solid rgba(128,128,128,.3); }
+  .hm .side { overflow-y: auto; min-height: 0; padding: 12px; border-left: 1px solid rgba(128,128,128,.3); }
+  /* Map popups have a white background; the theme's light text colour made them unreadable in dark mode. */
+  .hm .gm-style-iw, .hm .gm-style-iw *, .hm .leaflet-popup-content, .hm .leaflet-popup-content * { color: #202124; }
   .hm h2 { margin: 0 0 8px; font-size: 16px; }
   .hm .meta { font-size: 12px; opacity: .75; margin-bottom: 8px; }
   .hm .err { background: #fff3e0; color: #7a4b00; border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; font-size: 12px; }
