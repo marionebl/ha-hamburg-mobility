@@ -256,11 +256,7 @@ async def _availability(account: CambioAccount, o: Place, d: Place, when: dateti
     _, best = min(near, key=lambda x: (not x[1].requested_period, x[0], x[1].begin))
     avail = {"checked": True, "proposal_id": best.id, "station": best.station_name,
              "class": best.class_name, "begin": best.begin.isoformat(), "end": best.end.isoformat()}
-    note = None
-    if not best.requested_period:
-        note = (f"Cambio offers {_hhmm(best.begin)}-{_hhmm(best.end)} instead of the requested "
-                f"{_hhmm(pickup)}-{_hhmm(return_at)}.")
-    return best, avail, note
+    return best, avail, None  # a shifted window is used as offered: _car_share moves the trip
 
 
 async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
@@ -284,7 +280,7 @@ async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
     station, cls_name = Place(st.name, st.lat, st.lon), cls.name
     use_bike = profile.bike in ("bike", "cargo_bike")
     availability: dict = {"checked": False, "reason": "no Cambio account configured"}
-    note = None
+    note, best = None, None
     if account is not None and return_at is None:
         availability = {"checked": False, "reason": "give return_at to check Cambio availability"}
     elif account is not None:
@@ -301,6 +297,8 @@ async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
     if not variants:  # never offer a car without a child seat
         return [], "No way to bring the own child seat to a Cambio car for this party."
     walk_s = _estimate_leg(o, station, when, profile, use_bike).duration_s
+    if best and not best.requested_period and not arrive_by and when + timedelta(seconds=walk_s) < best.begin:
+        when = best.begin - timedelta(seconds=walk_s)  # the next window Cambio offers: start later
     # The pickup variant drives from home, so plan the car from the origin (the station is always within
     # CAR_RADIUS_M); seat_by_bike reuses that route. One CAR call either way keeps the trip at 4 calls.
     plan_from = o if "pickup" in variants else station

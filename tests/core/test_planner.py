@@ -236,14 +236,16 @@ async def test_car_share_with_account_picks_nearest_free_station_and_sets_availa
     assert len(api.calls) <= 4  # Transitous plan calls; the Cambio check is a separate host
 
 
-async def test_car_share_notes_when_cambio_shifts_the_time(session, api):
+async def test_car_share_moves_to_the_window_cambio_offers_without_a_note(session, api):
     _proposals(api, _at(proposal("late", requested_period=False), "Shifted", 53.5800, 9.9770))
     acc = CambioAccount(session, "me@example.com", "pw")
     res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone",
                                  return_at=RETURN, cambio=acc)
     (car,) = [o for o in res.options if o.strategy == "car_share"]
     assert car.availability["checked"] and car.availability["proposal_id"] == "late"
-    assert any(n.startswith("car_share: Cambio offers 08:00-18:00 instead of the requested") for n in res.notes)
+    assert not any("Cambio offers" in n for n in res.notes)
+    # SAT is 07:30; the offered window starts at 08:00, so the car leg starts then
+    assert car.legs[-1].start.strftime("%H:%M") == "08:00"
 
 
 async def test_car_share_dropped_with_note_when_no_proposal(session, api):
