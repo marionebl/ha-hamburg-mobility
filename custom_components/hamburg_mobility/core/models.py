@@ -77,6 +77,7 @@ class Option(_Serializable):
     summary: str = ""
     score: float = 0.0  # lower is better
     availability: dict[str, Any] | None = None  # car_share only: Cambio availability check
+    variant: str | None = None  # car_share only: direct | seat_by_bike | pickup
 
 
 @dataclass
@@ -95,18 +96,29 @@ class Departure(_Serializable):
 class Profile(_Serializable):
     name: str
     adults: int
-    children: int
+    booster_children: int  # old enough for a booster seat
+    seat_children: int  # need a child seat of their own
     bike: Literal["none", "bike", "cargo_bike", "stadtrad"]
     bikes_count: int
+
+    @property
+    def children(self) -> int:
+        return self.booster_children + self.seat_children
 
     @property
     def party_size(self) -> int:
         return self.adults + self.children
 
+    @property
+    def own_seats_needed(self) -> int:
+        # Every Cambio car brings one booster seat; any further child needs the family's own seat.
+        return self.seat_children + max(0, self.booster_children - 1)
+
 
 PROFILES: dict[str, Profile] = {
-    "alone": Profile("alone", 1, 0, "bike", 1),
-    "adult_child": Profile("adult_child", 1, 1, "bike", 1),
-    "two_adults": Profile("two_adults", 2, 0, "bike", 2),
-    "family": Profile("family", 2, 2, "cargo_bike", 1),
+    "alone": Profile("alone", 1, 0, 0, "bike", 1),
+    "adult_child": Profile("adult_child", 1, 1, 0, "bike", 1),
+    "adult_two_children": Profile("adult_two_children", 1, 1, 1, "bike", 1),
+    "two_adults": Profile("two_adults", 2, 0, 0, "bike", 2),
+    "family": Profile("family", 2, 1, 1, "cargo_bike", 1),
 }

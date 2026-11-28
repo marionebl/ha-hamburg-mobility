@@ -93,7 +93,7 @@ def test_cargo_bike_on_s_bahn_reports_cargo_only():
 
 
 def test_three_bikes_on_bus_is_violation_two_is_warning():
-    three = Profile("t", 3, 0, "bike", 3)
+    three = Profile("t", 3, 0, 0, "bike", 3)
     v, _ = check_option(option(leg("bus", "2026-12-06T12:00", line="5")), three)
     assert ids(v) == ["bus_bike_capacity"]
     v, w = check_option(option(leg("bus", "2026-12-06T12:00", line="5")), PROFILES["two_adults"])
@@ -117,9 +117,12 @@ def test_warnings(category, rule):
     assert v == [] and ids(w) == [rule]
 
 
-def test_child_seat_warning_on_car_leg():
+def test_booster_info_on_car_leg_only_when_no_own_seat_needed():
     car = leg("car", "2026-12-05T10:00", bike=False)
-    assert ids(check_option(option(car), PROFILES["adult_child"])[1]) == ["car_child_seat"]
+    assert ids(check_option(option(car), PROFILES["adult_child"])[1]) == ["car_booster_provided"]
+    assert check_option(option(car), PROFILES["family"])[1] == []  # own seat is handled by the variant
+    # two car legs (pickup variant) give the info once
+    assert ids(check_option(option(car, car), PROFILES["adult_child"])[1]) == ["car_booster_provided"]
     assert check_option(option(car), ALONE)[1] == []
 
 

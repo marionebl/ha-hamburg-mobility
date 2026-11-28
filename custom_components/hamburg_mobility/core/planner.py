@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -27,6 +28,8 @@ _BIKE_MAX_PREPOST_S = 30 * 60  # server default is 15 min
 _CAR_MAX_DIRECT_S = 4 * 3600  # server default (30 min) drops coast trips
 # Only places the Cambio booking window for arrive_by, where the drive is not routed yet (about 40 km/h).
 _CAR_MPS = 11.0
+_CAR_URBAN_MPS = 25 / 3.6  # estimate for the unrouted drive station -> home
+_HOME_STOP_S = 5 * 60  # loading the family and the seat
 _STATION_NOTE = "Cambio is station-based: the car returns to this station"
 
 
@@ -69,6 +72,11 @@ def _summary(legs: list[Leg], duration_s: int, transfers: int) -> str:
     text = ", ".join(parts) or "no movement"
     n = "no transfers" if transfers == 0 else f"{transfers} transfer{'s' if transfers > 1 else ''}"
     return f"{text[0].upper()}{text[1:]}. {round(duration_s / 60)} min, {n}."
+
+
+def _fmt_dur(s: int) -> str:
+    m = round(s / 60)
+    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
 
 
 def _make_option(strategy: str, legs: list[Leg], profile: Profile) -> Option:
@@ -159,6 +167,17 @@ def _estimate_leg(a: Place, b: Place, start: datetime, profile: Profile, bike: b
     )
 
 
+def _estimate_car_leg(a: Place, b: Place, start: datetime) -> Leg:
+    # No extra Transitous call: the plan-call budget is spent, so the short drive is estimated.
+    dist = haversine_m(a.lat, a.lon, b.lat, b.lon) * _DETOUR
+    dur = int(dist / _CAR_URBAN_MPS)
+    return Leg(
+        mode="CAR", category="car", start=start, end=start + timedelta(seconds=dur), duration_s=dur,
+        distance_m=dist, from_place=a, to_place=b, geometry=[[a.lat, a.lon], [b.lat, b.lon]],
+        provider_note="Estimated from straight-line distance x1.3 at 25 km/h, not routed",
+    )
+
+
 def _hhmm(dt: datetime) -> str:
     return dt.astimezone(BERLIN).strftime("%H:%M")
 
@@ -232,30 +251,67 @@ async def _car_share(client, cambio, account, o, d, when, arrive_by, profile,
         if best:
             station = Place(best.station_name or st.name, best.lat, best.lon)
             cls_name, carry = best.class_name or cls.name, _carries_bike(profile, best.class_name)
+    need_seat = profile.own_seats_needed > 0
+    variants = ["direct"] if not need_seat else (
+        (["seat_by_bike"] if profile.bike == "cargo_bike" else []) + (["pickup"] if profile.adults >= 1 else []))
+    if not variants:  # never offer a car without a child seat
+        return [], "No way to bring the own child seat to a Cambio car for this party."
     walk_s = _estimate_leg(o, station, when, profile, use_bike).duration_s
-    t = when if arrive_by else when + timedelta(seconds=walk_s)
-    res = await client.plan(station, d, t, arrive_by, transit=False, direct_modes="CAR",
+    # The pickup variant drives from home, so plan the car from the origin (the station is always within
+    # CAR_RADIUS_M); seat_by_bike reuses that route. One CAR call either way keeps the trip at 4 calls.
+    plan_from = o if "pickup" in variants else station
+    home_s = int(_estimate_car_leg(station, o, when).duration_s) if "pickup" in variants else 0
+    lead_s = walk_s + (home_s + _HOME_STOP_S if "pickup" in variants else 0)
+    t = when if arrive_by else when + timedelta(seconds=lead_s)
+    res = await client.plan(plan_from, d, t, arrive_by, transit=False, direct_modes="CAR",
                             max_direct_s=_CAR_MAX_DIRECT_S)
     if not res.direct:
         return [], "No car route from the Cambio station to the destination."
-    car = res.direct[0][0]
-    # Car routing has no timetable: pin the leg to the requested time instead of trusting the echo.
-    car_start = when - timedelta(seconds=car.duration_s) if arrive_by else when + timedelta(seconds=walk_s)
-    car.start, car.end = car_start, car_start + timedelta(seconds=car.duration_s)
-    car.from_place = station
-    car.provider_note = f"{_STATION_NOTE} ({station.name}, class {cls_name})"
-    if use_bike and carry:
-        car.carries_bike, car.bike_kind = True, profile.bike
-    elif use_bike:
-        car.provider_note += (f". The {profile.bike.replace('_', ' ')} does not fit this class: "
-                              "lock it at the station and take it when you return the car")
-    access = _estimate_leg(o, station, car.start - timedelta(seconds=walk_s), profile, use_bike)
-    legs = [access, car]
-    opt = _make_option("car_share", legs, profile)
-    opt.availability = availability
-    if use_bike and not carry:
-        opt.summary = opt.summary.rstrip(".") + ", bike stays at the station."
-    return [opt], note
+    route = res.direct[0][0]
+    options = []
+    for variant in variants:
+        car = copy.deepcopy(route)
+        pickup = variant == "pickup"
+        # Car routing has no timetable: pin the leg to the requested time instead of trusting the echo.
+        lead = walk_s + (home_s + _HOME_STOP_S if pickup else 0)
+        car_start = when - timedelta(seconds=car.duration_s) if arrive_by else when + timedelta(seconds=lead)
+        car.start, car.end = car_start, car_start + timedelta(seconds=car.duration_s)
+        car.from_place = o if pickup else station
+        car.provider_note = f"{_STATION_NOTE} ({station.name}, class {cls_name})"
+        if use_bike and carry:
+            car.carries_bike, car.bike_kind = True, profile.bike
+        elif use_bike:
+            car.provider_note += (f". The {profile.bike.replace('_', ' ')} does not fit this class: "
+                                  "lock it at the station and take it when you return the car")
+        if variant == "seat_by_bike":
+            car.provider_note += ". Bring the own child seat in the cargo bike"
+            if not carry:
+                car.provider_note += "; the cargo bike stays at the station"
+            car.provider_note += (". Car route planned from the start, not the station"
+                                  if "pickup" in variants else "")
+        if pickup:
+            access = _estimate_leg(o, station, car.start - timedelta(seconds=walk_s + home_s + _HOME_STOP_S),
+                                   profile, use_bike and profile.bike != "stadtrad")
+            home = _estimate_car_leg(station, o, access.end)
+            home.provider_note += f". {_STATION_NOTE}. One adult only; the family and the own child seat wait at home"
+            car.provider_note += f". {_HOME_STOP_S // 60} min stop at home to load the family and the child seat"
+            legs = [access, home, car]
+        else:
+            legs = [_estimate_leg(o, station, car.start - timedelta(seconds=walk_s), profile, use_bike), car]
+        opt = _make_option("car_share", legs, profile)
+        opt.variant, opt.availability = variant, availability
+        if pickup:
+            a = legs[0]
+            how = "bikes" if a.category == "bike" else "walks"
+            opt.summary = (f"One adult {how} {_fmt_dist(a.distance_m)} to {station.name} and drives home; "
+                           f"then drive {_fmt_dist(car.distance_m)} with everyone. "
+                           f"{_fmt_dur(opt.duration_s)}.")
+        elif variant == "seat_by_bike":
+            opt.summary = opt.summary.rstrip(".") + ", own child seat in the cargo bike."
+        if use_bike and not carry and variant != "pickup":
+            opt.summary = opt.summary.rstrip(".") + ", bike stays at the station."
+        options.append(opt)
+    return options, note
 
 
 async def plan_trip_result(

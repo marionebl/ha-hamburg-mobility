@@ -91,7 +91,7 @@ async def test_at_most_four_plan_calls(session, api):
 
 async def test_no_bike_profile_skips_bike_strategies(session, api):
     from hm_core import Profile
-    p = Profile("walker", 1, 0, "none", 0)
+    p = Profile("walker", 1, 0, 0, "none", 0)
     res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", TUE, False, p)
     assert {o.strategy for o in res.options} <= {"transit", "car_share"}
     assert not any(c.get("preTransitModes") == "BIKE" for c in api.calls)
@@ -102,19 +102,21 @@ async def test_cargo_bike_family_parks_cargo_bike_at_station_when_no_van_has_sea
     bt = [o for o in res.options if o.strategy == "bike_transit"]
     assert len(bt) == 1 and "cargo_bike_excluded" in [r.rule_id for r in bt[0].violations]
     assert res.options[-1] is bt[0]
-    (car,) = [o for o in res.options if o.strategy == "car_share"]
+    car = _cars(res)["seat_by_bike"]
     assert car.legs[0].carries_bike and not car.legs[1].carries_bike
+    assert "the cargo bike stays at the station" in car.legs[1].provider_note
     assert "lock it at the station" in car.legs[1].provider_note
     assert car.summary.endswith("bike stays at the station.")
     assert car.violations == []
 
 
-async def test_car_share_for_adult_child_has_station_note_and_child_seat_warning(session, api):
+async def test_car_share_for_adult_child_has_station_note_and_booster_info(session, api):
     res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "adult_child")
     (car,) = [o for o in res.options if o.strategy == "car_share"]
     assert [l.category for l in car.legs] == ["bike", "car"]
     assert "returns to this station" in car.legs[1].provider_note
-    assert "car_child_seat" in [w.rule_id for w in car.warnings]
+    assert [w.rule_id for w in car.warnings] == ["car_booster_provided"]
+    assert car.variant == "direct" and "own child seat" not in car.legs[1].provider_note
     assert car.legs[0].end == car.legs[1].start
     assert car.violations == []
     assert any(c.get("directModes") == "CAR" for c in api.calls)
@@ -153,7 +155,7 @@ async def test_cargo_bike_picks_van_when_it_has_enough_seats(session, api):
                             "geoposition": {"latitude": 53.5826, "longitude": 9.9766},
                             "vehicleClasses": [{"id": "1", "displayName": "M Kombi"},
                                                {"id": "2", "displayName": "L Transporter L"}]}]
-    p = Profile("couple_cargo", 2, 0, "cargo_bike", 1)
+    p = Profile("couple_cargo", 2, 0, 0, "cargo_bike", 1)
     res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, p)
     (car,) = [o for o in res.options if o.strategy == "car_share"]
     assert "L Transporter L" in car.legs[1].provider_note
@@ -279,3 +281,67 @@ async def test_cambio_failure_keeps_the_option_unchecked(session, api):
     (car,) = [o for o in res.options if o.strategy == "car_share"]
     assert car.availability["checked"] is False and "availability check failed" in car.availability["reason"]
     assert any("availability check failed" in n for n in res.notes)
+
+
+# --- Child seats ---------------------------------------------------------------------------
+
+def _cars(res):
+    return {o.variant: o for o in res.options if o.strategy == "car_share"}
+
+
+async def test_family_gets_seat_by_bike_and_pickup_variants(session, api):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "family")
+    cars = _cars(res)
+    assert set(cars) == {"seat_by_bike", "pickup"} and len(res.options) == len(
+        [o for o in res.options if o.strategy != "car_share"]) + 2
+    sbb = cars["seat_by_bike"]
+    assert [l.category for l in sbb.legs] == ["bike", "car"]
+    assert "own child seat in the cargo bike" in sbb.legs[1].provider_note
+    pick = cars["pickup"]
+    assert [l.category for l in pick.legs] == ["bike", "car", "car"]
+    access, home, main = pick.legs
+    assert home.to_place.name == res.origin.name and home.provider_note.startswith("Estimated")
+    assert main.from_place.name == res.origin.name and main.to_place.name == res.destination.name
+    assert (main.start - home.end).total_seconds() == 300  # stop at home to load the family and seat
+    assert access.end == home.start
+    assert pick.summary.startswith("One adult bikes ") and "and drives home; then drive " in pick.summary
+    assert "with everyone." in pick.summary and pick.summary.endswith(" min.")
+    assert pick.violations == [] and sbb.violations == []
+    assert len(api.calls) <= 4
+
+
+async def test_adult_two_children_without_cargo_bike_only_gets_pickup(session, api):
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "adult_two_children")
+    cars = _cars(res)
+    assert set(cars) == {"pickup"}
+    assert len(api.calls) <= 4
+
+
+async def test_alone_and_adult_child_have_one_direct_variant(session, api):
+    for name in ("alone", "adult_child"):
+        res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, name)
+        assert set(_cars(res)) == {"direct"}
+
+
+def test_own_seats_needed():
+    from hm_core import Profile
+    assert PROFILES["alone"].own_seats_needed == 0 and PROFILES["adult_child"].own_seats_needed == 0
+    assert PROFILES["family"].own_seats_needed == 1 and PROFILES["family"].children == 2
+    assert PROFILES["adult_two_children"].party_size == 3
+    assert Profile("p", 1, 2, 0, "bike", 1).own_seats_needed == 1  # second booster child needs an own seat
+
+
+async def test_pickup_availability_period_starts_at_the_adults_pickup(session, api):
+    props = [_at(proposal("near", cls="31-514"), "Near", 53.5800, 9.9770)]
+    _proposals(api, *props)
+    acc = CambioAccount(session, "me@example.com", "pw")
+    res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "family",
+                                 return_at=RETURN, cambio=acc)
+    cars = _cars(res)
+    assert set(cars) == {"seat_by_bike", "pickup"}
+    (req,) = sent_re(api, "POST", CAMBIO_REQUEST)  # one check serves both variants
+    begin = req["json"]["data"]["bookingPeriod"]["begin"]
+    for opt in cars.values():
+        assert opt.availability["proposal_id"] == "near"
+        assert opt.legs[0].end.strftime("%Y-%m-%dT%H:%M") == begin  # adult arrives at the station
+    assert len(api.calls) <= 4

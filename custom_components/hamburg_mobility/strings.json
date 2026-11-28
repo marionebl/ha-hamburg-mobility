@@ -85,7 +85,7 @@
         },
         "profile": {
           "name": "Travel party",
-          "description": "Who travels, which decides the bike rules and the car size. alone: 1 adult with a bike. adult_child: 1 adult, 1 child, 1 bike. two_adults: 2 adults, 2 bikes. family: 2 adults, 2 children, 1 cargo bike (cargo bikes are not allowed on any HVV vehicle)."
+          "description": "Who travels, which decides the bike rules and the car size. alone: 1 adult with a bike. adult_child: 1 adult, 1 booster-seat child, 1 bike. adult_two_children: 1 adult, 1 booster-seat child, 1 child needing an own seat, 1 bike. two_adults: 2 adults, 2 bikes. family: 2 adults, 1 booster-seat child, 1 child needing an own seat, 1 cargo bike (cargo bikes are not allowed on any HVV vehicle)."
         },
         "include_geometry": {
           "name": "Include geometry",

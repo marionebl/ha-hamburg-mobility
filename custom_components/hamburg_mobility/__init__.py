@@ -1,6 +1,7 @@
 """Hamburg Mobility: multimodal trip planning and car/bike sharing data for Home Assistant."""
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 
@@ -28,7 +29,14 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor"]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 _FRONTEND_DIR = Path(__file__).parent / "frontend"
-_VERSION = "0.2.0"  # cache-busting for the panel module; keep in sync with manifest.json
+
+
+def _frontend_hash() -> str:
+    """Cache key from the panel files, so a panel-only update needs an entry reload, not a restart."""
+    digest = hashlib.sha256()
+    for path in sorted((Path(__file__).parent / "frontend").glob("*.js")):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -77,13 +85,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: HmConfigEntry) -> bool:
 
     # A reload after an options change must not hit "panel already registered".
     frontend.async_remove_panel(hass, PANEL_PATH, warn_if_unknown=False)
+    version = await hass.async_add_executor_job(_frontend_hash)
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_PATH,
         webcomponent_name="hamburg-mobility-panel",
         sidebar_title="Mobility",
         sidebar_icon="mdi:map-marker-path",
-        module_url=f"{STATIC_URL}/hamburg-mobility-panel.js?v={_VERSION}",
+        module_url=f"{STATIC_URL}/hamburg-mobility-panel.js?v={version}",
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

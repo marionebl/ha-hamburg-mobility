@@ -37,9 +37,11 @@ Source: HVV Gemeinschaftstarif Teil A, section 11, valid from 2026-01-01.
 
 - Bikes are not allowed on U-Bahn, S-Bahn and A-Bahn Mon-Fri 06:00-09:00 and 16:00-18:00, including waiting on the platform. Exempt: weekends, public holidays in Hamburg, 24 and 31 December, Hamburg summer school holidays (known for 2026 to 2028).
 - Cargo bikes and trailers are excluded from all HVV vehicles.
-- Warnings: bus bike capacity (2), hvv Fahrradkarte on regional trains, marked spots on ferries, reservation on long-distance trains, child seat in cars.
+- Warnings: bus bike capacity (2), hvv Fahrradkarte on regional trains, marked spots on ferries, reservation on long-distance trains, booster seat in cars.
 
-Travel parties (`profile`): `alone` (1 adult, bike), `adult_child` (1 adult, 1 child, bike), `two_adults` (2 adults, 2 bikes), `family` (2 adults, 2 children, cargo bike).
+Travel parties (`profile`): `alone` (1 adult, bike), `adult_child` (1 adult, 1 booster child, bike), `adult_two_children` (1 adult, 1 booster child, 1 child needing an own seat, bike), `two_adults` (2 adults, 2 bikes), `family` (2 adults, 1 booster child, 1 child needing an own seat, cargo bike).
+
+Child seats in car share: every Cambio car has one booster seat. A child who needs an own seat (or a second booster child) needs the family's seat in the car, so `car_share` options carry a `variant`: `seat_by_bike` (cargo bike takes the seat to the station), `pickup` (one adult fetches the car alone, drives home, loads the family and the seat; the drive home is estimated, 5 min home stop) or `direct` (no own seat needed).
 
 ## Services
 

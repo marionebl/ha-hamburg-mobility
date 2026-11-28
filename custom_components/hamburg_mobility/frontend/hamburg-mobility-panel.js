@@ -27,6 +27,10 @@ class HamburgMobilityPanel extends HTMLElement {
     super();
     this._root = this.attachShadow({ mode: "open" });
     this._unsub = null;
+  }
+
+  // An element created by document.createElement must not get attributes in its constructor.
+  connectedCallback() {
     this.style.cssText = "display:block;height:100%";
   }
 

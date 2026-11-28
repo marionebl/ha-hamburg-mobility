@@ -21,12 +21,13 @@ plan_trip:
       selector:
         boolean:
     profile:
-      description: "Who travels, which decides the bike rules and the car size. alone: 1 adult with a bike. adult_child: 1 adult, 1 child, 1 bike. two_adults: 2 adults, 2 bikes. family: 2 adults, 2 children, 1 cargo bike (cargo bikes are not allowed on any HVV vehicle)."
+      description: "Who travels, which decides the bike rules and the car size. alone: 1 adult with a bike. adult_child: 1 adult, 1 booster-seat child, 1 bike. adult_two_children: 1 adult, 1 booster-seat child, 1 child needing an own seat, 1 bike. two_adults: 2 adults, 2 bikes. family: 2 adults, 1 booster-seat child, 1 child needing an own seat, 1 cargo bike (cargo bikes are not allowed on any HVV vehicle)."
       selector:
         select:
           options:
             - alone
             - adult_child
+            - adult_two_children
             - two_adults
             - family
     include_geometry:
@@ -102,12 +103,13 @@ cambio_availability:
       selector:
         text:
     profile:
-      description: "Pick the class that fits this travel party instead: alone, adult_child, two_adults or family (same meaning as in plan_trip)."
+      description: "Pick the class that fits this travel party instead: alone, adult_child, adult_two_children, two_adults or family (same meaning as in plan_trip)."
       selector:
         select:
           options:
             - alone
             - adult_child
+            - adult_two_children
             - two_adults
             - family
     begin:
