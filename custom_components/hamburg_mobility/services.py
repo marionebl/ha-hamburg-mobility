@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_CAMBIO_PIN, DOMAIN, EVENT_PLAN_UPDATED, KINDS, PANEL_PATH
 from .core import (
     PROFILES, CambioAccount, CambioAuthError, CambioError, TransitousClient, TransitousError, VehicleClass,
-    is_bike_restricted, pick_class, plan_trip_result, profile_for,
+    EDIT_MODES, edit_legs, is_bike_restricted, pick_class, plan_trip_result, profile_for, reset_legs,
 )
 from .core.gbfs import GbfsStation
 from .core.geo import haversine_m
@@ -64,6 +64,16 @@ CAMBIO_AVAILABILITY_SCHEMA = vol.Schema({
     vol.Optional("max_deviation_minutes", default=30): vol.All(vol.Coerce(int), vol.Range(min=0, max=240)),
     vol.Optional("limit", default=10): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
 })
+EDIT_LEGS_SCHEMA = vol.Schema({
+    vol.Required("option_id"): cv.string,
+    vol.Required("first_leg"): vol.All(vol.Coerce(int), vol.Range(min=0)),
+    vol.Required("last_leg"): vol.All(vol.Coerce(int), vol.Range(min=0)),
+    vol.Required("action"): vol.In(["replace", "remove"]),
+    vol.Optional("mode"): vol.In(list(EDIT_MODES)),
+    vol.Optional("label"): vol.All(cv.string, vol.Length(max=60)),
+    vol.Optional("duration_min"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
+})
+RESET_LEGS_SCHEMA = vol.Schema({vol.Required("option_id"): cv.string})
 CAMBIO_BOOK_SCHEMA = vol.Schema({
     vol.Required("proposal_id"): cv.string,
     vol.Required("confirm"): cv.boolean,
@@ -166,6 +176,39 @@ async def add_feedback(hass: HomeAssistant, option_id: str, comment: str, verdic
         known = ", ".join(o["id"] for o in plan["options"]) if plan else "none, plan a trip first"
         raise ServiceValidationError(f"Unknown option_id {option_id!r} in the last plan (known: {known})")
     return await d.feedback.async_add(plan, option, comment.strip(), verdict)
+
+
+def _plan_option(hass: HomeAssistant, option_id: str) -> tuple[HmData, dict[str, Any]]:
+    d = _data(hass)
+    plan = d.last_plan
+    option = next((o for o in plan["options"] if o["id"] == option_id), None) if plan else None
+    if option is None:
+        known = ", ".join(o["id"] for o in plan["options"]) if plan else "none, plan a trip first"
+        raise ServiceValidationError(f"Unknown option_id {option_id!r} in the last plan (known: {known})")
+    return d, option
+
+
+def _edited_response(hass: HomeAssistant, d: HmData, option: dict[str, Any]) -> dict[str, Any]:
+    hass.bus.async_fire(EVENT_PLAN_UPDATED, {"options": len(d.last_plan["options"])})
+    out = {**option, "legs": [{k: v for k, v in l.items() if k != "geometry"} for l in option["legs"]]}
+    out.pop("original_legs", None)
+    return {"option": out}
+
+
+async def _edit_legs(call: ServiceCall) -> ServiceResponse:
+    p = call.data
+    d, option = _plan_option(call.hass, p["option_id"])
+    try:
+        edit_legs(option, p["first_leg"], p["last_leg"], p["action"], p.get("mode"), p.get("label"), p.get("duration_min"))
+    except ValueError as err:
+        raise ServiceValidationError(str(err)) from err
+    return _edited_response(call.hass, d, option)
+
+
+async def _reset_legs(call: ServiceCall) -> ServiceResponse:
+    d, option = _plan_option(call.hass, call.data["option_id"])
+    reset_legs(option)
+    return _edited_response(call.hass, d, option)
 
 
 async def _trip_feedback(call: ServiceCall) -> ServiceResponse:
@@ -373,6 +416,8 @@ def async_register_services(hass: HomeAssistant) -> None:
         ("cambio_book", _cambio_book, CAMBIO_BOOK_SCHEMA),
         ("cambio_bookings", _cambio_bookings, vol.Schema({})),
         ("cambio_cancel", _cambio_cancel, CAMBIO_CANCEL_SCHEMA),
+        ("edit_legs", _edit_legs, EDIT_LEGS_SCHEMA),
+        ("reset_legs", _reset_legs, RESET_LEGS_SCHEMA),
         ("feedback_list", _feedback_list, FEEDBACK_LIST_SCHEMA),
     ):
         hass.services.async_register(DOMAIN, name, handler, schema=schema,

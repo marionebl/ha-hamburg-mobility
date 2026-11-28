@@ -105,6 +105,8 @@ class HamburgMobilityPanel extends HTMLElement {
     this._view = globalThis.HmMap.mount(this._host, lib, {
       provider, notice, dark: !!this._hass.themes?.darkMode,
       userName: this._hass.user?.name,
+      editLegs: async (data) => { await this._hass.callService("hamburg_mobility", "edit_legs", data, undefined, false, true); await this._reload(); },
+      resetLegs: async (data) => { await this._hass.callService("hamburg_mobility", "reset_legs", data, undefined, false, true); await this._reload(); },
       bookCambio: (proposal_id) => this._hass.callService("hamburg_mobility", "cambio_book", { proposal_id, confirm: true }, undefined, false, true),
       planTrip: (data) => this._plan(data),
       postFeedback: (body) => this._hass.callApi("POST", "hamburg_mobility/feedback", body),

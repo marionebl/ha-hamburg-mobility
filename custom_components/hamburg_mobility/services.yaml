@@ -221,3 +221,65 @@ feedback_list:
       description: "Only records for this strategy: transit, bike, bike_transit or car_share."
       selector:
         text:
+
+edit_legs:
+  name: Edit legs
+  description: "Change the legs of an option in the last plan for this trip only (nothing is saved as a rule): replace a contiguous range of legs by one leg (for example a car pickup), or remove legs at the start or the end. The option's times, duration, transfers and summary are recomputed; the original legs are kept so reset_legs can restore them. The map shows the edited plan."
+  fields:
+    option_id:
+      description: "Option id from the last plan, for example transit-1."
+      required: true
+      selector:
+        text:
+    first_leg:
+      description: "Index of the first leg of the range (0 is the first leg)."
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 50
+    last_leg:
+      description: "Index of the last leg of the range, inclusive."
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 50
+    action:
+      description: "replace: the range becomes one leg. remove: only for a range at the start or the end."
+      required: true
+      selector:
+        select:
+          options:
+            - replace
+            - remove
+    mode:
+      description: "Mode of the new leg (replace only)."
+      selector:
+        select:
+          options:
+            - car
+            - walk
+            - bike
+            - taxi
+            - other
+    label:
+      description: "Free text shown on the new leg, for example Pickup."
+      selector:
+        text:
+    duration_min:
+      description: "Minutes of the new leg. Default: the time the replaced legs took."
+      selector:
+        number:
+          min: 1
+          max: 1440
+
+reset_legs:
+  name: Reset legs
+  description: "Undo all edit_legs changes of an option in the last plan."
+  fields:
+    option_id:
+      description: "Option id from the last plan."
+      required: true
+      selector:
+        text:

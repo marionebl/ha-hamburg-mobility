@@ -19,7 +19,9 @@
   ICONS.person = "M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z";
   ICONS.lock = "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM9 8V6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9z";
   ICONS.child = "M9 11.75c-.69 0-1.25.56-1.25 1.25s.56 1.25 1.25 1.25 1.25-.56 1.25-1.25S9.69 11.75 9 11.75zm6 0c-.69 0-1.25.56-1.25 1.25s.56 1.25 1.25 1.25 1.25-.56 1.25-1.25-.56-1.25-1.25-1.25zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8 0-.29.02-.58.05-.86 2.36-1.05 4.23-2.98 5.21-5.37C11.07 8.33 14.05 10 17.43 10c.78 0 1.53-.09 2.25-.26.21.71.32 1.47.32 2.26 0 4.41-3.59 8-8 8z";
-  const ICON_OF = { walk: "walk", bike: "bike", car: "car", u_bahn: "subway", bus: "bus", ferry: "ferry" }; // other categories: train
+  ICONS.more = "M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z";
+  const PENCIL = "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
+  const ICON_OF = { walk: "walk", bike: "bike", car: "car", other: "more", u_bahn: "subway", bus: "bus", ferry: "ferry" }; // other categories: train
   const STRATEGY = { transit: "Transit", bike: "Bike", bike_transit: "Bike + transit", car_share: "Car share" };
   const hex = (c) => (c ? `#${c}` : null);
   const CSS = `
@@ -51,9 +53,24 @@
   .hm .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: 6px 0 4px; }
   .hm .chip { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; line-height: 20px; }
   .hm .chip svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
-  .hm .chip.walk, .hm .chip.bike, .hm .chip.car { color: var(--secondary-text-color, #757575); }
+  .hm .chip.walk, .hm .chip.bike, .hm .chip.car, .hm .chip.other { color: var(--secondary-text-color, #757575); }
   .hm .chip.transit { border-radius: 5px; padding: 1px 6px 1px 4px; font-weight: 600; }
   .hm .chip.transit svg { width: 16px; height: 16px; }
+  .hm .pbadge { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: #1565c0; color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; }
+  .hm .pencil { flex: none; display: inline-flex; color: var(--secondary-text-color, #757575); }
+  .hm .pencil svg { width: 12px; height: 12px; fill: currentColor; }
+  .hm .conn.selectable { cursor: pointer; }
+  .hm .conn.sel .what, .hm .step.sel .where { background: rgba(30,136,229,.22); border-radius: 4px; }
+  .hm .edit-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .hm .edit-bar button, .hm .edit-form button { min-height: 36px; }
+  .hm .edit-form { margin: 6px 0; }
+  .hm .edit-form .modes { display: flex; gap: 4px; margin-bottom: 6px; }
+  .hm .mode-chip { flex: 1; padding: 0 4px; }
+  .hm .mode-chip svg { width: 20px; height: 20px; fill: currentColor; }
+  .hm .mode-chip.on { background: var(--primary-color, #1e88e5); border-color: var(--primary-color, #1e88e5); color: #fff; }
+  .hm .edit-form input { box-sizing: border-box; width: 100%; min-height: 40px; margin-bottom: 6px; padding: 0 8px; font: inherit; font-size: 16px;
+        color: inherit; background: var(--card-background-color, #fff); border: 1px solid rgba(128,128,128,.6); border-radius: 8px; }
+  .hm .edit-err { color: #c62828; font-size: 12px; margin-top: 4px; }
   .hm .sep { opacity: .5; font-size: 12px; }
   .hm .from { font-size: 12px; color: var(--secondary-text-color, #757575); }
   .hm .legs { list-style: none; margin: 6px 0 2px; padding: 0; font-size: 13px; }
@@ -155,7 +172,7 @@
     return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`;
   };
   const km = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
-  const isTransit = (leg) => !["walk", "bike", "car"].includes(leg.category);
+  const isTransit = (leg) => !["walk", "bike", "car", "other"].includes(leg.category); // "other": an edited leg (taxi, pickup, ...)
   const mins = (leg) => Math.round(leg.duration_s / 60);
   const shortWalk = (leg) => leg.category === "walk" && leg.duration_s < 120; // Google leaves these out
 
@@ -181,7 +198,7 @@
       return `<path fill-rule="evenodd" d="M4 2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm1.5 2A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 18.5 4h-13z"/>`
         + `<g transform="translate(4.8,5.3) scale(.6)"><path d="${bike}"/></g>`;
     }
-    const d = ICONS[ICON_OF[leg.category] || "train"];
+    const d = ICONS[leg.mode === "TAXI" ? "car" : ICON_OF[leg.category] || "train"];
     if (!locked) return `<path d="${d}"/>`;
     return `<path d="${d}"/><g transform="translate(11.5,11.5) scale(.55)"><path d="${ICONS.lock}" style="stroke:var(--card-background-color,#fff);stroke-width:3;paint-order:stroke"/></g>`;
   }
@@ -609,6 +626,7 @@
     const cardPaint = new Map(); // option id -> repaint of its card
     const booked = new Map(); // proposal id -> text of the booking made here
     let currentPlan = null, planSig = "";
+    let editing = null; // {id, a, b, form, mode, label, minutes, err, busy}: the option whose legs are being edited
     const effective = (raw) => {
       const k = walkableLeg(raw);
       return { ...(k >= 0 && walkChoice.get(raw.id) ? asWalk(raw, k) : raw), hmPick: k };
@@ -740,7 +758,7 @@
       const ride = opt.legs.find(isTransit);
       if (ride) return `${time(ride.start)} from ${ride.from_place.name}`;
       const main = opt.legs.reduce((a, b) => (b.duration_s > a.duration_s ? b : a));
-      return `${main.category === "car" ? "Drive" : bikeName(main)} · ${km(main.distance_m)}`;
+      return main.edited ? editedName(main) : `${main.category === "car" ? "Drive" : bikeName(main)} · ${km(main.distance_m)}`;
     }
 
     // One bullet per leg instead of a comma-separated sentence: mode icon (line badge for transit), then the text.
@@ -752,6 +770,7 @@
         const to = `to ${leg.to_place.name}`;
         // One row per leg: icon, text (cut with an ellipsis when long), duration. The title keeps the full text.
         const [main, took] = isTransit(leg) ? [to, `${mins(leg)} min`]
+          : leg.edited ? [editedName(leg), `${mins(leg)} min`]
           : leg.category === "walk" ? [`Walk ${km(leg.distance_m)}`, `${mins(leg)} min`]
           : isStadtrad(leg) ? [`StadtRAD ${leg.from_place.name} → ${leg.to_place.name}`, `${mins(leg)} min`] // both docks; distance in the tooltip
           : [`${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to}`, `${mins(leg)} min`];
@@ -759,7 +778,7 @@
           : h("span", { class: `chip ${leg.category}`, title: locked.has(leg) ? bikeText(locked.get(leg)) : "" }, icon(leg, locked.has(leg)));
         ul.append(h("li", {},
           h("div", { class: "lrow" }, mark, " ", h("span", { class: "ltext", title: isStadtrad(leg) ? `${main} · ${km(leg.distance_m)} · ${took}` : `${main} · ${took}` }, main),
-            h("span", { hidden: true }, " · "), h("span", { class: "ldur" }, took), idx === opt.hmPick ? modePick(opt) : null),
+            h("span", { hidden: true }, " · "), h("span", { class: "ldur" }, took), leg.edited ? h("span", { class: "pencil" }, svgIcon(PENCIL)) : null, idx === opt.hmPick ? modePick(opt) : null),
           fate.has(leg) ? bikeNote(fate.get(leg)) : null));
       });
       return ul;
@@ -776,6 +795,8 @@
       return h("span", { class: "modepick" }, btn("pick-bike", ICONS.bike, "Bike", !walking, false), btn("pick-walk", ICONS.walk, "Walk", walking, true));
     }
 
+    const MODE_NAME = { CAR: "Drive", WALK: "Walk", BIKE: "Bike", TAXI: "Taxi", OTHER: "Other" };
+    const editedName = (leg) => leg.label || MODE_NAME[leg.mode] || "Other";
     const bikeName = (leg) => ({ cargo_bike: "Cargo bike", stadtrad: "StadtRAD" }[leg.bike_kind] || "Bike");
 
     // Vertical timeline: a row per leg start, a connector per leg, and the arrival.
@@ -785,11 +806,14 @@
         h("span", { class: "when" }, time(when)), h("span", { class: "dot" }), h("span", { class: "where", title: name }, name));
       const fate = bikeFate(opt), locked = lockedBikes(opt);
       opt.legs.forEach((leg, idx) => {
-        steps.append(place(leg.start, leg.from_place.name, leg));
+        const inRange = editing && editing.id === opt.id && editing.a != null && idx >= editing.a && idx <= editing.b;
+        steps.append(place(leg.start, leg.from_place.name, leg, inRange ? "sel" : ""));
         let what;
         if (isTransit(leg)) {
           const n = leg.stops != null ? `${leg.stops} stop${leg.stops === 1 ? "" : "s"} · ` : "";
           what = [badge(leg), leg.headsign ? ` → ${leg.headsign}` : "", h("div", { class: "note" }, `${n}${mins(leg)} min`)];
+        } else if (leg.edited) {
+          what = [`${editedName(leg)} · ${mins(leg)} min `, h("span", { class: "pencil" }, svgIcon(PENCIL))];
         } else {
           const label = leg.category === "walk" ? "Walk" : leg.category === "car" ? "Drive" : bikeName(leg);
           what = [isStadtrad(leg) ? `StadtRAD ${leg.from_place.name} → ${leg.to_place.name} · ${mins(leg)} min` : `${label} ${km(leg.distance_m)} · ${mins(leg)} min`];
@@ -799,8 +823,10 @@
         }
         if (idx === opt.hmPick) what.push(modePick(opt));
         if (fate.has(leg)) what.unshift(bikeNote(fate.get(leg)));
-        steps.append(h("div", { class: `conn ${leg.category === "walk" ? "walk" : ""}`, style: `--lc:${legColor(leg)}` },
-          h("span", {}), h("span", { class: "rail" }), h("div", { class: "what", title: isStadtrad(leg) ? `${km(leg.distance_m)}` : "" }, what)));
+        const conn = h("div", { class: `conn ${leg.category === "walk" ? "walk" : ""}${editing && editing.id === opt.id ? " selectable" : ""}${inRange ? " sel" : ""}`, style: `--lc:${legColor(leg)}` },
+          h("span", {}), h("span", { class: "rail" }), h("div", { class: "what", title: isStadtrad(leg) ? `${km(leg.distance_m)}` : "" }, what));
+        if (editing && editing.id === opt.id) conn.addEventListener("click", (e) => { e.stopPropagation(); tapLeg(opt.id, idx); });
+        steps.append(conn);
       });
       const last = opt.legs[opt.legs.length - 1];
       steps.append(place(last.end, last.to_place.name, last, "end"));
@@ -831,13 +857,14 @@
           el.replaceChildren(...[
             h("div", { class: "head" }, h("span", { class: "times" }, `${time(opt.start)} – ${time(opt.end)}`), h("span", { class: "total" }, dur(opt.duration_s))),
             chipRow(opt),
-            h("div", { class: "from" }, fromLine(opt)),
+            h("div", { class: "from" }, fromLine(opt),
+              opt.bike_parking && opt.bike_parking.bookable_daily ? h("span", { class: "pbadge", title: "Secured bike parking, bookable daily" }, "P") : null),
             opt.strategy === "car_share" && plan.cambio_return_at ? h("div", { class: "from booking" }, `Cambio booking until ${time(plan.cambio_return_at)}`) : null,
             book,
             legList(opt),
             (opt.violations || []).map((r) => h("span", { class: "badge v" }, r.message)),
             (opt.warnings || []).map((r) => h("span", { class: "badge w" }, r.message)),
-            h("div", { class: "detail" }, stepList(opt)),
+            h("div", { class: "detail" }, stepList(opt), editUi(raw)),
             fb].flat().filter((x) => x != null)); // replaceChildren would print null and arrays as text
         };
         cardPaint.set(raw.id, paint);
@@ -845,6 +872,69 @@
         el.addEventListener("click", () => select(i));
         list.append(el);
       });
+    }
+
+    // Tap a leg, tap another to extend the range (contiguous by construction); tap inside the range to start over.
+    function tapLeg(id, i) {
+      const e = editing;
+      if (e.a == null || (i >= e.a && i <= e.b)) { e.a = i; e.b = i; } else { e.a = Math.min(e.a, i); e.b = Math.max(e.b, i); }
+      e.form = false; e.err = "";
+      cardPaint.get(id)();
+    }
+
+    // Per-trip leg edits: replace a range by one leg, remove legs at the start or the end, reset. Nothing is saved as a rule.
+    function editUi(raw) {
+      if (!opts.editLegs) return null;
+      const box = h("div", { class: "edit-ui" });
+      box.addEventListener("click", (e) => e.stopPropagation());
+      const repaint = () => { const p = cardPaint.get(raw.id); if (p) p(); };
+      const run = async (fn) => {
+        const e = editing;
+        if (e) { if (e.busy) return; e.busy = true; }
+        try { await fn(); editing = null; } catch (x) { if (editing) editing.err = (x && x.message) || String(x); else err.textContent = (x && x.message) || String(x); }
+        finally { if (editing) editing.busy = false; repaint(); }
+      };
+      const err = h("div", { class: "edit-err" });
+      const n = raw.legs.length;
+      if (!editing || editing.id !== raw.id) {
+        const bar = h("div", { class: "edit-bar" }, h("button", { type: "button", class: "edit-legs", textContent: "Edit", onclick: () => {
+          editing = { id: raw.id, a: null, b: null, form: false, mode: "car", label: "", minutes: "", err: "", busy: false };
+          repaint();
+        } }));
+        if (raw.edited && opts.resetLegs) {
+          bar.append(h("button", { type: "button", class: "reset-legs", textContent: "Reset", onclick: () => run(() => opts.resetLegs({ option_id: raw.id })) }));
+        }
+        box.append(bar, err);
+        return box;
+      }
+      const e = editing, has = e.a != null;
+      const atEdge = has && (e.a === 0 || e.b === n - 1) && !(e.a === 0 && e.b === n - 1);
+      const span = has ? Math.max(1, Math.round((new Date(raw.legs[e.b].end) - new Date(raw.legs[e.a].start)) / 60000)) : 1;
+      const btn = (cls, text, onclick, disabled) => h("button", { type: "button", class: cls, textContent: text, onclick, disabled: !!disabled || e.busy });
+      box.append(h("div", { class: "edit-bar" },
+        btn("edit-replace", "Replace…", () => { e.form = true; e.minutes = String(span); repaint(); }, !has),
+        btn("edit-remove", "Remove", () => run(() => opts.editLegs({ option_id: raw.id, first_leg: e.a, last_leg: e.b, action: "remove" })), !atEdge),
+        btn("edit-done", "Done", () => { editing = null; repaint(); })));
+      if (e.form && has) {
+        const modes = [["car", "Car", "car"], ["walk", "Walk", "walk"], ["bike", "Bike", "bike"], ["taxi", "Taxi", "car"], ["other", "Other", "more"]];
+        const chips = modes.map(([m, text, ic]) => {
+          const b = h("button", { type: "button", class: `mode-chip${e.mode === m ? " on" : ""}`, title: text, "aria-label": text }, svgIcon(ICONS[ic]));
+          b.dataset.mode = m;
+          b.addEventListener("click", () => { e.mode = m; repaint(); });
+          return b;
+        });
+        const label = h("input", { type: "text", class: "edit-label", placeholder: "Label", maxLength: 60, value: e.label });
+        label.addEventListener("input", () => { e.label = label.value; });
+        const minutes = h("input", { type: "number", class: "edit-minutes", min: 1, max: 1440, value: e.minutes });
+        minutes.addEventListener("input", () => { e.minutes = minutes.value; });
+        const save = () => run(() => opts.editLegs({ option_id: raw.id, first_leg: e.a, last_leg: e.b, action: "replace", mode: e.mode,
+          ...(e.label.trim() ? { label: e.label.trim() } : {}), duration_min: Number(e.minutes) || span }));
+        box.append(h("div", { class: "edit-form" }, h("div", { class: "modes" }, chips), label, minutes,
+          h("div", { class: "fb-actions" }, btn("edit-save", "Save", save), btn("edit-cancel", "Cancel", () => { e.form = false; repaint(); }))));
+      }
+      if (e.err) err.textContent = e.err;
+      box.append(err);
+      return box;
     }
 
     // Booking a Cambio car: only "Confirm booking" calls the service, after showing exactly what is booked.
@@ -895,11 +985,18 @@
         currentPlan = data.plan;
         const sig = data.plan ? data.plan.options.map((o) => o.id).join("|") : "";
         if (sig !== planSig) { walkChoice.clear(); planSig = sig; }
+        const keep = selected != null && planOptions[selected] ? { id: planOptions[selected].id, open: !!list.querySelector(".opt.open") } : null;
+        if (editing && !(data.plan && data.plan.options.some((o) => o.id === editing.id))) editing = null;
         drawPlan(data.plan);
         drawList(data);
         if (trip) { trip.setMembers(data.party_members || [], opts.userName); trip.show(data.plan); }
         selected = null;
-        if (data.plan) { select(0, false); view.fitTrip(); } // the first option is shown in colour, folded
+        if (data.plan) { // the first option is shown in colour, folded; after an edit the same option stays selected and open
+          const at = keep ? data.plan.options.findIndex((o) => o.id === keep.id) : -1;
+          select(at >= 0 ? at : 0, false);
+          if (at >= 0 && keep.open) list.querySelectorAll(".opt")[at].classList.add("open");
+          view.fitTrip();
+        }
       },
     };
   }

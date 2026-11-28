@@ -20,7 +20,7 @@ def _plan(availability):
     return dict(PLAN, options=[transit, cs])
 
 
-def _panel(browser, availability=AVAIL, mode="ok"):
+def _panel(browser, availability=AVAIL, mode="ok", plan=None):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(5000)
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
@@ -30,7 +30,7 @@ def _panel(browser, availability=AVAIL, mode="ok"):
         path=str(FRONTEND / r.request.url.split("/")[-1].split("?")[0]), content_type="text/javascript; charset=utf-8")
         if r.request.url.split("/")[-1].split("?")[0].endswith(".js") else r.fulfill(body="<body></body>", content_type="text/html"))
     page.goto("https://hm.test/index.html")
-    data = dict(DATA, plan=_plan(availability), map_provider="osm")
+    data = dict(DATA, plan=plan or _plan(availability), map_provider="osm")
     page.evaluate("""async ([data, mode]) => {
       await import('/hamburg-mobility-panel.js?v=t');
       window.calls = []; window.mode = mode; window.release = null;
@@ -49,7 +49,7 @@ def _panel(browser, availability=AVAIL, mode="ok"):
         },
       };
     }""", [data, mode])
-    page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length === 2")
+    page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length >= 1")
     return page
 
 

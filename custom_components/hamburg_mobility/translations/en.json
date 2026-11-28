@@ -260,6 +260,50 @@
           "description": "Only records for this strategy: transit, bike, bike_transit or car_share."
         }
       }
+    },
+    "edit_legs": {
+      "name": "Edit legs",
+      "description": "Change the legs of an option in the last plan for this trip only: replace a contiguous range of legs by one leg (for example a car pickup), or remove legs at the start or the end. Times, duration, transfers and summary are recomputed; reset_legs restores the original.",
+      "fields": {
+        "option_id": {
+          "name": "Option id",
+          "description": "Option id from the last plan."
+        },
+        "first_leg": {
+          "name": "First leg",
+          "description": "Index of the first leg of the range (0 is the first leg)."
+        },
+        "last_leg": {
+          "name": "Last leg",
+          "description": "Index of the last leg of the range, inclusive."
+        },
+        "action": {
+          "name": "Action",
+          "description": "replace: the range becomes one leg. remove: only for a range at the start or the end."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Mode of the new leg (replace only)."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Free text shown on the new leg, for example Pickup."
+        },
+        "duration_min": {
+          "name": "Minutes",
+          "description": "Minutes of the new leg. Default: the time the replaced legs took."
+        }
+      }
+    },
+    "reset_legs": {
+      "name": "Reset legs",
+      "description": "Undo all edit_legs changes of an option in the last plan.",
+      "fields": {
+        "option_id": {
+          "name": "Option id",
+          "description": "Option id from the last plan."
+        }
+      }
     }
   }
 }
