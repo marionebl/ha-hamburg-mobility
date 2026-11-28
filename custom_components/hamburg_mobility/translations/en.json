@@ -26,7 +26,7 @@
     },
     "error": {
       "invalid_auth": "Cambio rejected the username or password.",
-      "cannot_connect": "Could not reach Cambio.",
+      "cannot_connect": "Cambio login failed: {error_detail}",
       "cambio_incomplete": "Give both the Cambio username and password, or neither.",
       "invalid_pin": "The PIN must be exactly 4 digits."
     }
@@ -57,7 +57,7 @@
     },
     "error": {
       "invalid_auth": "Cambio rejected the username or password.",
-      "cannot_connect": "Could not reach Cambio.",
+      "cannot_connect": "Cambio login failed: {error_detail}",
       "cambio_incomplete": "Give both the Cambio username and password, or neither.",
       "invalid_pin": "The PIN must be exactly 4 digits."
     }

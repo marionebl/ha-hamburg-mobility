@@ -49,6 +49,15 @@ async def test_config_flow_bad_credentials_show_invalid_auth_and_create_nothing(
     assert not hass.config_entries.async_entries(DOMAIN)
 
 
+async def test_config_flow_shows_cambio_error_text_when_login_step_fails(hass, api):
+    api.post(TOKEN, payload={"access_token": "a", "refresh_token": "r", "expires_in": 3600})
+    api.get(RELATIONS, status=403, payload={"error": "tfa_required"})
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], dict(CREDS))
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert "HTTP 403: tfa_required" in result["description_placeholders"]["error_detail"]
+
+
 async def test_config_flow_stores_credentials_after_a_successful_login(hass, api):
     mock_login(api)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
