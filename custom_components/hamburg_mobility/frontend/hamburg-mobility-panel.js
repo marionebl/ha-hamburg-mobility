@@ -104,6 +104,8 @@ class HamburgMobilityPanel extends HTMLElement {
     this._host.replaceChildren();
     this._view = globalThis.HmMap.mount(this._host, lib, {
       provider, notice, dark: !!this._hass.themes?.darkMode,
+      userName: this._hass.user?.name,
+      bookCambio: (proposal_id) => this._hass.callService("hamburg_mobility", "cambio_book", { proposal_id, confirm: true }, undefined, false, true),
       planTrip: (data) => this._plan(data),
       postFeedback: (body) => this._hass.callApi("POST", "hamburg_mobility/feedback", body),
     });

@@ -11,10 +11,10 @@ from homeassistant.helpers.location import has_location
 
 from .const import (
     CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_GOOGLE_SERVER_API_KEY, CONF_STADTRAD_API_KEY,
-    CONF_STADTRAD_CLIENT_ID, CONF_STOPS,
+    CONF_PARTY_MEMBERS, CONF_STADTRAD_CLIENT_ID, CONF_STOPS,
 )
 from .coordinator import DeparturesCoordinator, SourceCoordinator
-from .core import CambioAccount, TransitousClient
+from .core import CambioAccount, TransitousClient, parse_party_members
 from .feedback import FeedbackStore
 
 _LATLON = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
@@ -70,6 +70,13 @@ def resolve_place(hass: HomeAssistant, value: str | None) -> str | tuple[float, 
             raise ValueError(f"Entity {text} not found or has no latitude/longitude")
         return float(state.attributes["latitude"]), float(state.attributes["longitude"])
     return text
+
+
+def party_members(entry: ConfigEntry) -> list[tuple[str, str]]:
+    try:
+        return parse_party_members(settings(entry).get(CONF_PARTY_MEMBERS))
+    except ValueError:  # the flow validates; a hand-edited entry just has no party
+        return []
 
 
 def entry_contact(entry: ConfigEntry) -> str | None:

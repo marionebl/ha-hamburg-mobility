@@ -30,6 +30,12 @@ plan_trip:
             - adult_two_children
             - two_adults
             - family
+    party:
+      description: "Names of the household members who travel, as configured in the integration options (party_members). Overrides profile: adults and children are counted, so the bike rules and car size follow who is actually there. At least one adult is needed. The response and the map show the names."
+      example: "Ada, Cleo"
+      selector:
+        text:
+          multiple: true
     include_geometry:
       description: "Include the full route polylines per leg. They are large and rarely needed; the map panel always has them."
       selector:

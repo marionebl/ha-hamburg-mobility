@@ -2,6 +2,7 @@
 from .cambio_account import CambioAccount, CambioAuthError, CambioError, Proposal
 from .cambio import CLASS_PROFILES, CambioClient, CambioStation, CapacityProfile, VehicleClass
 from .gbfs import GETAROUND_HAMBURG, STADTRAD_HAMBURG, GbfsClient, GbfsStation, GbfsVehicle
+from .party import KINDS as PARTY_KINDS, parse_party_members, profile_for
 from .models import PROFILES, Departure, Leg, Option, Place, Profile, RuleResult
 from .google import GoogleClient, GoogleError
 from .planner import TripResult, pick_class, plan_trip, plan_trip_result
@@ -11,7 +12,7 @@ from .transitous import TransitousClient, TransitousError
 __all__ = [
     "CLASS_PROFILES", "CambioAccount", "CambioAuthError", "CambioError", "Proposal", "CambioClient", "CambioStation", "CapacityProfile", "VehicleClass",
     "GETAROUND_HAMBURG", "STADTRAD_HAMBURG", "GbfsClient", "GbfsStation", "GbfsVehicle",
-    "PROFILES", "Departure", "Leg", "Option", "Place", "Profile", "RuleResult",
+    "PARTY_KINDS", "parse_party_members", "profile_for", "PROFILES", "Departure", "Leg", "Option", "Place", "Profile", "RuleResult",
     "TripResult", "pick_class", "plan_trip", "plan_trip_result", "check_option", "is_bike_restricted",
     "TransitousClient", "TransitousError", "GoogleClient", "GoogleError",
 ]

@@ -15,11 +15,11 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_CAMBIO_PIN, DOMAIN, EVENT_PLAN_UPDATED, KINDS, PANEL_PATH
 from .core import (
     PROFILES, CambioAccount, CambioAuthError, CambioError, TransitousClient, TransitousError, VehicleClass,
-    is_bike_restricted, pick_class, plan_trip_result,
+    is_bike_restricted, pick_class, plan_trip_result, profile_for,
 )
 from .core.geo import haversine_m
 from .core.rules import BERLIN
-from .data import HmData, entry_contact, google_server_key, resolve_place, resolve_stop, settings
+from .data import HmData, entry_contact, google_server_key, party_members, resolve_place, resolve_stop, settings
 
 _NETWORK_ERRORS = (TransitousError, aiohttp.ClientError, TimeoutError)
 
@@ -29,6 +29,7 @@ PLAN_SCHEMA = vol.Schema({
     vol.Optional("when"): cv.datetime,
     vol.Optional("arrive_by", default=False): cv.boolean,
     vol.Optional("profile", default="alone"): vol.In(list(PROFILES)),
+    vol.Optional("party"): vol.All(cv.ensure_list, [cv.string]),
     vol.Optional("include_geometry", default=False): cv.boolean,
     vol.Optional("return_at"): cv.datetime,
     vol.Optional("return_leave_at"): cv.datetime,
@@ -97,16 +98,36 @@ def _strip_geometry(options: list[dict[str, Any]]) -> None:
             leg.pop("geometry", None)
 
 
+def _party_profile(entry, names: list[str]):
+    """Profile of the named members from the options; `names` are matched ignoring case."""
+    members = {n.lower(): (n, k) for n, k in party_members(entry)}
+    if not members:
+        raise ServiceValidationError("No party_members are configured in the integration options")
+    chosen = []
+    for name in names:
+        if name.lower() not in members:
+            raise ServiceValidationError(f"Unknown party member '{name}'. Valid names: {', '.join(n for n, _ in members.values())}")
+        if members[name.lower()] not in chosen:
+            chosen.append(members[name.lower()])
+    kinds = [k for _, k in chosen]
+    try:
+        profile = profile_for(kinds.count("adult"), kinds.count("booster"), kinds.count("seat"))
+    except ValueError as err:
+        raise ServiceValidationError(str(err)) from err
+    return profile, [n for n, _ in chosen]
+
+
 async def _plan_trip(call: ServiceCall) -> ServiceResponse:
     hass, d = call.hass, _data(call.hass)
     p = call.data
     when = _berlin(p.get("when"))
     entry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
     return_at = _berlin(p["return_at"]) if p.get("return_at") else None
+    profile, party = (_party_profile(entry, p["party"]) if "party" in p else (PROFILES[p["profile"]], None))
     try:
         result = await plan_trip_result(
             async_get_clientsession(hass), _place(hass, p.get("origin")), _place(hass, p["destination"]),
-            when, p["arrive_by"], p["profile"], entry_contact(entry), return_at, d.cambio_account,
+            when, p["arrive_by"], profile, entry_contact(entry), return_at, d.cambio_account,
             google_server_key(entry),
             return_leave_at=_berlin(p["return_leave_at"]) if p.get("return_leave_at") else None)
     except ValueError as err:  # place not found
@@ -115,7 +136,7 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
         raise HomeAssistantError(f"Trip planning failed: {err}") from err
 
     full = result.to_dict()
-    d.last_plan = {**full, "profile": p["profile"], "when": when.isoformat(),
+    d.last_plan = {**full, "profile": profile.name, "party": party, "when": when.isoformat(),
                    "arrive_by": p["arrive_by"], "planned_at": dt_util.utcnow().isoformat()}
     hass.bus.async_fire(EVENT_PLAN_UPDATED, {"options": len(full["options"])})
 
@@ -127,6 +148,7 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
         "origin": full["origin"], "destination": full["destination"], "notes": full["notes"],
         "options": options,
         "cambio_return_at": full["cambio_return_at"],
+        "party": party,
         "past_feedback": d.feedback.past_for(d.last_plan),
         "bike_rule": {"restricted": restricted, "reason": reason, "at": when.isoformat()},
         "map_path": f"/{PANEL_PATH}",

@@ -2,7 +2,7 @@
 (() => {
   const log = (window.__g = { markers: [], lines: [] });
   class Evt { addListener(ev, fn) { (this.h ||= {})[ev] = fn; } }
-  class Map { constructor(el) { el.style.background = "#cfe8cf";
+  class Map extends Evt { constructor(el) { super(); log.map = this; el.style.background = "#cfe8cf";
     this.controls = new Proxy({}, { get: () => ({ push: (c) => el.append(c) }) }); }
     fitBounds() {} }
   class Marker extends Evt { constructor(o) { super(); this.o = o; log.markers.push(this); }
@@ -12,7 +12,7 @@
     getPath() { return { forEach: (f) => this.o.path.forEach(f) }; } }
   class Size { constructor(w, h) { this.w = w; this.h = h; } }
   class Point { constructor(x, y) { this.x = x; this.y = y; } }
-  class InfoWindow { setContent() {} setPosition() {} open() {} }
+  class InfoWindow { setContent(c) { log.infoContent = c; log.closed = false; } setPosition() {} open() {} close() { log.closed = true; } }
   class LatLngBounds { extend() {} isEmpty() { return false; } }
   window.google = { maps: { Map, Marker, Polyline, InfoWindow, Size, Point, LatLngBounds,
     ControlPosition: { TOP_LEFT: 2, LEFT_BOTTOM: 3 }, ColorScheme: { DARK: "DARK", LIGHT: "LIGHT" }, SymbolPath: { CIRCLE: 0 } } };

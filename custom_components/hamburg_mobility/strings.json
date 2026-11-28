@@ -13,7 +13,8 @@
           "cambio_password": "Cambio password (optional)",
           "cambio_pin": "Cambio PIN (optional)",
           "google_maps_api_key": "Google Maps API key (optional)",
-          "google_server_api_key": "Google server API key (optional)"
+          "google_server_api_key": "Google server API key (optional)",
+          "party_members": "Travel party members (optional)"
         },
         "data_description": {
           "contact": "Added to the User-Agent sent to Transitous, e.g. an email address, so the operators can reach you.",
@@ -24,7 +25,8 @@
           "cambio_password": "Stored in this Home Assistant config entry. Never logged.",
           "cambio_pin": "4-digit PIN that Cambio asks for to confirm or cancel a booking. Needed for cambio_book and cambio_cancel only.",
           "google_maps_api_key": "Browser key for the Maps JavaScript API; the Mobility panel then uses Google Maps instead of OpenStreetMap. Restrict it to your Home Assistant URL (HTTP referrer). Visible to logged-in Home Assistant users.",
-          "google_server_api_key": "Server-side key for Places API (New), Routes API and Air Quality API. Restrict it by API, not by referrer. Never sent to the browser. Enables place search, traffic-aware car legs and the outdoor air quality sensor; see the README for request counts and cost."
+          "google_server_api_key": "Server-side key for Places API (New), Routes API and Air Quality API. Restrict it by API, not by referrer. Never sent to the browser. Enables place search, traffic-aware car legs and the outdoor air quality sensor; see the README for request counts and cost.",
+          "party_members": "Who can travel, as Name=kind separated by commas, kind being adult, booster (child using the car's booster seat) or seat (child needing an own seat), e.g. Ada=adult, Ben=adult, Cleo=booster, Dov=seat. The panel shows one button per member."
         }
       }
     },
@@ -32,7 +34,11 @@
       "invalid_auth": "Cambio rejected the username or password.",
       "cannot_connect": "Cambio login failed: {error_detail}",
       "cambio_incomplete": "Give both the Cambio username and password, or neither.",
-      "invalid_pin": "The PIN must be exactly 4 digits."
+      "invalid_pin": "The PIN must be exactly 4 digits.",
+      "invalid_party_format": "Write each member as Name=kind, separated by commas.",
+      "invalid_party_kind": "The kind must be adult, booster or seat.",
+      "duplicate_party_name": "Two members have the same name.",
+      "empty_party_name": "A member has no name."
     }
   },
   "options": {
@@ -48,7 +54,8 @@
           "cambio_password": "Cambio password (optional)",
           "cambio_pin": "Cambio PIN (optional)",
           "google_maps_api_key": "Google Maps API key (optional)",
-          "google_server_api_key": "Google server API key (optional)"
+          "google_server_api_key": "Google server API key (optional)",
+          "party_members": "Travel party members (optional)"
         },
         "data_description": {
           "contact": "Added to the User-Agent sent to Transitous, e.g. an email address, so the operators can reach you.",
@@ -59,7 +66,8 @@
           "cambio_password": "Stored in this Home Assistant config entry. Never logged.",
           "cambio_pin": "4-digit PIN that Cambio asks for to confirm or cancel a booking. Needed for cambio_book and cambio_cancel only.",
           "google_maps_api_key": "Browser key for the Maps JavaScript API; the Mobility panel then uses Google Maps instead of OpenStreetMap. Restrict it to your Home Assistant URL (HTTP referrer). Visible to logged-in Home Assistant users.",
-          "google_server_api_key": "Server-side key for Places API (New), Routes API and Air Quality API. Restrict it by API, not by referrer. Never sent to the browser. Enables place search, traffic-aware car legs and the outdoor air quality sensor; see the README for request counts and cost."
+          "google_server_api_key": "Server-side key for Places API (New), Routes API and Air Quality API. Restrict it by API, not by referrer. Never sent to the browser. Enables place search, traffic-aware car legs and the outdoor air quality sensor; see the README for request counts and cost.",
+          "party_members": "Who can travel, as Name=kind separated by commas, kind being adult, booster (child using the car's booster seat) or seat (child needing an own seat), e.g. Ada=adult, Ben=adult, Cleo=booster, Dov=seat. The panel shows one button per member."
         }
       }
     },
@@ -67,7 +75,11 @@
       "invalid_auth": "Cambio rejected the username or password.",
       "cannot_connect": "Cambio login failed: {error_detail}",
       "cambio_incomplete": "Give both the Cambio username and password, or neither.",
-      "invalid_pin": "The PIN must be exactly 4 digits."
+      "invalid_pin": "The PIN must be exactly 4 digits.",
+      "invalid_party_format": "Write each member as Name=kind, separated by commas.",
+      "invalid_party_kind": "The kind must be adult, booster or seat.",
+      "duplicate_party_name": "Two members have the same name.",
+      "empty_party_name": "A member has no name."
     }
   },
   "services": {

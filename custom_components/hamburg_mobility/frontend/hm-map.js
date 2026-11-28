@@ -15,6 +15,10 @@
     train: "M4 15.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V5c0-3.5-3.58-4-8-4s-8 .5-8 4v10.5zm8 1.5c-.83 0-1.5-.67-1.5-1.5S11.17 14 12 14s1.5.67 1.5 1.5S12.83 17 12 17zm6-7H6V5h12v5z",
     ferry: "M20 21c-1.39 0-2.78-.47-4-1.32-2.44 1.71-5.56 1.71-8 0C6.78 20.53 5.39 21 4 21H2v2h2c1.38 0 2.74-.35 4-.99 2.52 1.29 5.48 1.29 8 0 1.26.65 2.62.99 4 .99h2v-2h-2zM3.95 19H4c1.6 0 3.02-.88 4-2 .98 1.12 2.4 2 4 2s3.02-.88 4-2c.98 1.12 2.4 2 4 2h.05l1.89-6.68c.08-.26.06-.54-.06-.78s-.34-.42-.6-.5L20 10.62V6c0-1.1-.9-2-2-2h-3V1H9v3H6c-1.1 0-2 .9-2 2v4.62l-1.29.42c-.26.08-.48.26-.6.5s-.14.52-.05.78L3.95 19zM6 6h12v3.97L12 8 6 9.97V6z",
   };
+  // Material "person" and "face" (a child's face) for the travel party buttons.
+  ICONS.person = "M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z";
+  ICONS.lock = "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM9 8V6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9z";
+  ICONS.child = "M9 11.75c-.69 0-1.25.56-1.25 1.25s.56 1.25 1.25 1.25 1.25-.56 1.25-1.25S9.69 11.75 9 11.75zm6 0c-.69 0-1.25.56-1.25 1.25s.56 1.25 1.25 1.25 1.25-.56 1.25-1.25-.56-1.25-1.25-1.25zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8 0-.29.02-.58.05-.86 2.36-1.05 4.23-2.98 5.21-5.37C11.07 8.33 14.05 10 17.43 10c.78 0 1.53-.09 2.25-.26.21.71.32 1.47.32 2.26 0 4.41-3.59 8-8 8z";
   const ICON_OF = { walk: "walk", bike: "bike", car: "car", u_bahn: "subway", bus: "bus", ferry: "ferry" }; // other categories: train
   const STRATEGY = { transit: "Transit", bike: "Bike", bike_transit: "Bike + transit", car_share: "Car share" };
   const hex = (c) => (c ? `#${c}` : null);
@@ -53,7 +57,12 @@
   .hm .sep { opacity: .5; font-size: 12px; }
   .hm .from { font-size: 12px; color: var(--secondary-text-color, #757575); }
   .hm .legs { list-style: none; margin: 6px 0 2px; padding: 0; font-size: 13px; }
-  .hm .legs li { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+  .hm .legs li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 24px; }
+  .hm .bikenote { flex-basis: 100%; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
+  .hm .bikenote svg { width: 14px; height: 14px; fill: currentColor; }
+  .hm .bikenote.along { color: #2e9e5b; }
+  .hm .bikenote.locked { color: #e53935; }
+  .hm .conn .what > .bikenote { margin-bottom: 4px; }
   .hm .legs .chip.transit { flex: none; }
   .hm .opt.open .legs { display: none; } /* the timeline says the same with more detail */
   .hm .detail { display: none; }
@@ -68,7 +77,7 @@
   .hm .conn .rail { margin-left: 4px; width: 0; border-left: 4px solid var(--lc); }
   .hm .conn.walk .rail { border-left: 4px dotted var(--lc); }
   .hm .conn .what { padding: 6px 0 8px; font-size: 13px; }
-  .hm .conn .note { font-size: 12px; color: var(--secondary-text-color, #757575); }
+  .hm .conn .note { font-size: 12px; color: var(--secondary-text-color, #757575); }  /* stop count and duration of a ride */
   .hm .conn .chip.transit { margin-right: 4px; }
   .hm .summary { font-size: 12px; color: var(--secondary-text-color, #757575); margin-top: 8px; }
   .hm .badge { display: block; border-radius: 4px; padding: 2px 6px; margin-top: 3px; font-size: 12px; color: #fff; }
@@ -96,7 +105,25 @@
   .hm .trip .seg button:first-child { border-radius: 8px 0 0 8px; }
   .hm .trip .seg button:last-child { border-radius: 0 8px 8px 0; }
   .hm .trip .seg button.on { background: var(--c, #1e88e5); border-color: var(--c, #1e88e5); color: #fff; }
-  .hm .trip .hint { font-size: 11px; opacity: .7; }
+  .hm button.danger { background: #c62828; border-color: #c62828; color: #fff; }
+  .hm .book-row { margin: 6px 0 2px; }
+  .hm .book-row .confirm-book { margin: 4px 0 6px; }
+  .hm .book-err { color: #c62828; font-size: 12px; margin-top: 4px; }
+  .hm .booked { font-weight: 600; color: #2e9e5b; }
+  .hm .modepick { display: inline-flex; margin-left: auto; }
+  .hm .modepick button { min-height: 28px; min-width: 34px; padding: 0 6px; border-radius: 0; }
+  .hm .modepick button:first-child { border-radius: 8px 0 0 8px; }
+  .hm .modepick button:last-child { border-radius: 0 8px 8px 0; }
+  .hm .modepick button.on { background: var(--primary-color, #1e88e5); border-color: var(--primary-color, #1e88e5); color: #fff; }
+  .hm .modepick svg { width: 18px; height: 18px; fill: currentColor; }
+  .hm .party { margin-bottom: 8px; }
+  .hm .party .members { display: flex; gap: 6px; margin-top: 2px; }
+  .hm .member { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+                padding: 4px 2px; font-size: 12px; }
+  .hm .member svg { width: 24px; height: 24px; fill: currentColor; }
+  .hm .member .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hm .member.on { background: var(--c, #1e88e5); border-color: var(--c, #1e88e5); color: #fff; }
+  .hm .party-hint { color: #c62828; font-size: 12px; margin-bottom: 6px; }
   .hm .trip-err { color: #c62828; font-size: 13px; margin-top: 6px; }
   .hm .trip-notes { font-size: 12px; opacity: .75; margin-top: 6px; }
   @media (max-width: 800px) {
@@ -124,9 +151,6 @@
   const km = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
   const isTransit = (leg) => !["walk", "bike", "car"].includes(leg.category);
   const mins = (leg) => Math.round(leg.duration_s / 60);
-  // A short bike ride also shows what the same distance takes on foot (4.5 km/h).
-  const walkMin = (leg) => (leg.category === "bike" && leg.duration_s < 300 ? Math.ceil(leg.distance_m / 1.25 / 60) : 0);
-  const walkNote = (leg) => (walkMin(leg) ? `walk ${walkMin(leg)} min` : "");
   const shortWalk = (leg) => leg.category === "walk" && leg.duration_s < 120; // Google leaves these out
 
   function legColor(leg) {
@@ -143,17 +167,20 @@
     return lum > 0.6 ? "#000" : "#fff";
   }
   function icon(leg) {
+    return svgIcon(ICONS[ICON_OF[leg.category] || "train"]);
+  }
+  function svgIcon(d) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", ICONS[ICON_OF[leg.category] || "train"]);
+    path.setAttribute("d", d);
     svg.append(path);
     return svg;
   }
   // Marker image for a change of mode: from-icon, arrow, to-icon (line badges in their colour), as an SVG data URI
   // so the classic Google Marker and Leaflet's L.icon can both show it.
-  function changeIcon(a, b) {
+  function changeIcon(a, b, locked) {
     const esc = (t) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
     let x = 6, body = "";
     const part = (leg) => {
@@ -169,9 +196,77 @@
     body += `<text x="${x + 3}" y="21" font-family="sans-serif" font-size="14" fill="#444">&#8594;</text>`;
     x += 22;
     part(b);
+    if (locked) { // the bike stays behind
+      body += `<g transform="translate(${x + 2},8) scale(.58)" fill="#c62828"><path d="${ICONS.lock}"/></g>`;
+      x += 18;
+    }
     const w = x + 6;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="30" viewBox="0 0 ${w} 30"><rect x="1" y="1" width="${w - 2}" height="28" rx="14" fill="#fff" stroke="#444" stroke-width="2"/>${body}</svg>`;
     return { url: `data:image/svg+xml,${encodeURIComponent(svg)}`, w, h: 30 };
+  }
+  // A short bike ride can be walked instead when the bike is not needed later (display only, no replan).
+  const WALK_BELOW_S = 900;
+  function walkableLeg(opt) {
+    const k = opt.legs.map((l) => l.category).lastIndexOf("bike");
+    if (k < 0 || opt.legs[k].duration_s >= WALK_BELOW_S) return -1;
+    return opt.legs.slice(k + 1).some((l) => l.carries_bike || l.category === "bike") ? -1 : k;
+  }
+  // The option as if leg k were walked (4.5 km/h): an opening leg starts earlier so it still ends when the next one starts,
+  // otherwise the rest shifts later.
+  function asWalk(opt, k) {
+    const leg = opt.legs[k];
+    const secs = Math.ceil(leg.distance_m / 1.25 / 60) * 60;
+    const delta = secs - leg.duration_s;
+    const shift = (iso, d) => new Date(new Date(iso).getTime() + d * 1000).toISOString();
+    const early = k === 0 && opt.legs.length > 1;
+    const legs = opt.legs.map((l, i) => {
+      if (i === k) {
+        return { ...l, mode: "WALK", category: "walk", duration_s: secs, carries_bike: false, bike_kind: null,
+          start: early ? shift(l.end, -secs) : l.start, end: early ? l.end : shift(l.end, delta) };
+      }
+      return !early && i > k ? { ...l, start: shift(l.start, delta), end: shift(l.end, delta) } : l;
+    });
+    const start = early ? legs[0].start : opt.start, end = early ? opt.end : shift(opt.end, delta);
+    return { ...opt, legs, start, end, duration_s: early ? Math.round((new Date(end) - new Date(start)) / 1000) : opt.duration_s + delta };
+  }
+  // For the leg after a bike ride: does the bike come along or stay locked where the ride ended? Only carries_bike counts.
+  function bikeFate(opt) {
+    const fate = new Map();
+    opt.legs.forEach((leg, i) => {
+      if (leg.category !== "bike") return;
+      const next = opt.legs.slice(i + 1).find((l) => !shortWalk(l));
+      if (next && next.category !== "bike") fate.set(next, { comes: !!next.carries_bike, at: leg.to_place.name });
+    });
+    return fate;
+  }
+  const bikeText = (f) => (f.comes ? "Bike comes along" : `Bike locked at ${f.at}`);
+  const bikeNote = (f) => h("span", { class: `bikenote ${f.comes ? "along" : "locked"}` }, svgIcon(f.comes ? ICONS.bike : ICONS.lock), bikeText(f));
+  const PIN = "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z";
+  const pinUrl = (color) => `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24"><path d="${PIN}" fill="${color}" stroke="#fff" stroke-width="1"/></svg>`)}`;
+  const PIN_COLOR = { start: "#2e9e5b", end: "#d32f2f" };
+  // The one leg that counts in a single-leg journey gets a label on the map: its colour, the white mode icon.
+  const countedLegs = (opt) => opt.legs.filter((l) => !shortWalk(l));
+  function labelIcon(leg) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="28" viewBox="0 0 36 28"><rect x="1" y="1" width="34" height="26" rx="13" fill="${legColor(leg)}" stroke="#fff" stroke-width="2"/>`
+      + `<g transform="translate(8,4) scale(.83)" fill="#fff"><path d="${ICONS[ICON_OF[leg.category] || "train"]}"/></g></svg>`;
+    return { url: `data:image/svg+xml,${encodeURIComponent(svg)}`, w: 36, h: 28 };
+  }
+  // Point halfway along the route's length (flat approximation, fine at city scale).
+  function routeMid(pts) {
+    const k = Math.cos((pts[0][0] * Math.PI) / 180);
+    const d = (a, b) => Math.hypot(b[0] - a[0], (b[1] - a[1]) * k);
+    const total = pts.slice(1).reduce((t, p, i) => t + d(pts[i], p), 0);
+    let left = total / 2;
+    for (let i = 1; i < pts.length; i++) {
+      const seg = d(pts[i - 1], pts[i]);
+      if (left <= seg && seg > 0) {
+        const f = left / seg;
+        return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f];
+      }
+      left -= seg;
+    }
+    return pts[pts.length - 1];
   }
   function badge(leg) {
     return h("span", { class: "chip transit", style: `background:${legColor(leg)};color:${legTextColor(leg)}` }, icon(leg), leg.line || "");
@@ -193,6 +288,8 @@
       referrerPolicy: "strict-origin-when-cross-origin",
     }).addTo(map);
     const trips = L.featureGroup().addTo(map);
+    const picks = L.layerGroup().addTo(map); // start and destination chosen on the map
+    const pins = {};
     // The panel container may get its size after mount.
     setTimeout(() => map.invalidateSize(), 0);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
@@ -200,6 +297,15 @@
     return {
       map,
       clear() { trips.clearLayers(); },
+      onMapClick(fn) { map.on("click", (e) => fn(e.latlng.lat, e.latlng.lng)); },
+      popup(lat, lon, el) { L.popup().setLatLng([lat, lon]).setContent(el).openOn(map); },
+      closePopup() { map.closePopup(); },
+      setPin(kind, lat, lon) {
+        if (pins[kind]) picks.removeLayer(pins[kind]);
+        pins[kind] = L.marker([lat, lon], { interactive: false, hmPin: kind,
+          icon: L.icon({ iconUrl: pinUrl(PIN_COLOR[kind]), iconSize: [28, 28], iconAnchor: [14, 28] }) }).addTo(picks);
+      },
+      clearPin(kind) { if (pins[kind]) { picks.removeLayer(pins[kind]); delete pins[kind]; } },
       pin(lat, lon, title, text) {
         L.marker([lat, lon], { title }).bindPopup(text).addTo(trips);
       },
@@ -210,7 +316,8 @@
         return groups.length - 1;
       },
       line(opt, pts, color, dotted, tip, pick) {
-        const l = L.polyline(pts, { color: GREY, weight: 4, opacity: 0.9, lineCap: "round", lineJoin: "round", dashArray: dotted ? "1 9" : null });
+        const l = L.polyline(pts, { color: GREY, weight: 4, opacity: 0.9, lineCap: "round", lineJoin: "round", dashArray: dotted ? "1 9" : null,
+          bubblingMouseEvents: false }); // a click on a route selects it, it is not a click on the map
         l.hmColor = color; l.hmDotted = dotted;
         l.bindTooltip(tip).on("click", () => pick(opt));
         l.addTo(groups[opt]);
@@ -254,6 +361,7 @@
                                     cameraControlOptions: { position: gm.ControlPosition.LEFT_BOTTOM } });
     const info = new gm.InfoWindow();
     const items = [];
+    const pins = {};
     const optionLines = [];
     const ll = (lat, lon) => ({ lat, lng: lon });
     // Strings become text nodes: InfoWindow would parse a string as HTML.
@@ -283,6 +391,16 @@
         for (const o of items) o.setMap(null);
         items.length = 0;
       },
+      onMapClick(fn) { map.addListener("click", (e) => fn(e.latLng.lat(), e.latLng.lng())); },
+      popup(lat, lon, el) { info.setContent(el); info.setPosition(ll(lat, lon)); info.open({ map }); },
+      closePopup() { info.close(); },
+      setPin(kind, lat, lon) {
+        if (pins[kind]) pins[kind].setMap(null);
+        pins[kind] = new gm.Marker({ position: ll(lat, lon), hmPin: kind,
+          icon: { url: pinUrl(PIN_COLOR[kind]), scaledSize: new gm.Size(28, 28), anchor: new gm.Point(14, 28) } });
+        pins[kind].setMap(map);
+      },
+      clearPin(kind) { if (pins[kind]) { pins[kind].setMap(null); delete pins[kind]; } },
       pin(lat, lon, title, text) {
         const m = add(new gm.Marker({ position: ll(lat, lon), title }));
         popup(m, text, false);
@@ -333,14 +451,22 @@
   }
 
   // Trip form: persistent (the option list is redrawn, the form is not). planTrip(service_data) returns the service response.
-  function tripForm(planTrip) {
+  function tripForm(planTrip, clearPin) {
     const saved = loadSaved();
     const from = h("input", { type: "text", name: "origin", placeholder: "Home", value: saved.origin || "", autocomplete: "off" });
     const to = h("input", { type: "text", name: "destination", required: true, value: saved.destination || "", autocomplete: "off" });
     const when = h("input", { type: "datetime-local", name: "when", required: true,
       value: saved.when && saved.when >= nextFive() ? saved.when : nextFive() });
-    const party = h("select", { name: "profile" }, PROFILES.map(([id, label]) => h("option", { value: id, textContent: label })));
-    party.value = PROFILES.some(([id]) => id === saved.profile) ? saved.profile : "alone";
+    // Fallback when no party_members are configured.
+    const profile = h("select", { name: "profile" }, PROFILES.map(([id, label]) => h("option", { value: id, textContent: label })));
+    profile.value = PROFILES.some(([id]) => id === saved.profile) ? saved.profile : "alone";
+    const partyBox = h("div", { class: "party" });
+    const hint = h("div", { class: "party-hint", hidden: true }, "Select at least one adult");
+    let members = [];
+    const chosen = new Set(Array.isArray(saved.party) ? saved.party : []);
+    // A point picked on the map shows as "Map point" but sends its coordinates; typing replaces it.
+    const point = (input, pinKind) => input.addEventListener("input", () => { if (input.hmCoords) { input.hmCoords = null; clearPin(pinKind); } });
+    point(from, "start"); point(to, "end");
     const returnAt = h("input", { type: "datetime-local", name: "return_leave_at", value: saved.return_leave_at || "" });
     let arriveBy = !!saved.arrive_by;
     const depart = h("button", { type: "button", textContent: "Depart" });
@@ -350,31 +476,68 @@
     arrive.addEventListener("click", () => { arriveBy = true; syncSeg(); save(); });
     syncSeg();
     const go = h("button", { type: "submit", class: "primary", textContent: "Plan", style: "width:100%" });
+    let busy = false;
+    const noAdult = () => members.length > 0 && !members.some((m) => m.kind === "adult" && chosen.has(m.name));
+    function syncGo() {
+      go.disabled = busy || noAdult();
+      hint.hidden = !noAdult();
+    }
+
+    // One toggle per member (or the profile select without members). Defaults to the signed-in user, else the first adult.
+    function setMembers(list, userName) {
+      if (JSON.stringify(list) === JSON.stringify(members) && partyBox.firstChild) return;
+      members = list;
+      if (!members.length) {
+        partyBox.replaceChildren(h("label", {}, "Travel party", profile));
+        syncGo();
+        return;
+      }
+      const names = members.map((m) => m.name);
+      for (const n of [...chosen]) if (!names.includes(n)) chosen.delete(n);
+      if (!chosen.size) {
+        const first = (userName || "").trim().split(/\s+/)[0].toLowerCase();
+        const me = members.find((m) => m.name.toLowerCase() === first) || members.find((m) => m.kind === "adult") || members[0];
+        chosen.add(me.name);
+      }
+      const buttons = members.map((m) => {
+        const b = h("button", { type: "button", class: "member", "aria-pressed": "false" },
+          svgIcon(ICONS[m.kind === "adult" ? "person" : "child"]), h("span", { class: "nm" }, m.name));
+        const paint = () => { b.classList.toggle("on", chosen.has(m.name)); b.setAttribute("aria-pressed", String(chosen.has(m.name))); };
+        b.addEventListener("click", () => { if (chosen.has(m.name)) chosen.delete(m.name); else chosen.add(m.name); paint(); syncGo(); save(); });
+        paint();
+        return b;
+      });
+      partyBox.replaceChildren(h("div", {}, "Travel party"), h("div", { class: "members" }, buttons));
+      partyBox.firstChild.style.cssText = "font-size:12px;opacity:.85";
+      syncGo();
+      save();
+    }
     const err = h("div", { class: "trip-err", role: "alert" });
     const notes = h("div", { class: "trip-notes" });
-    const lab = (text, input, hint) => h("label", {}, text, input, hint ? h("div", { class: "hint" }, hint) : null);
+    const lab = (text, input) => h("label", {}, text, input);
 
     function save() {
       try {
-        localStorage.setItem(FORM_KEY, JSON.stringify({ origin: from.value, destination: to.value, when: when.value,
-          arrive_by: arriveBy, profile: party.value, return_leave_at: returnAt.value }));
+        localStorage.setItem(FORM_KEY, JSON.stringify({ origin: from.hmCoords || from.value, destination: to.hmCoords || to.value, when: when.value,
+          arrive_by: arriveBy, profile: profile.value, party: [...chosen], return_leave_at: returnAt.value }));
       } catch (e) { /* storage may be blocked */ }
     }
 
     const form = h("form", { class: "trip" },
       h("div", { class: "row" }, lab("From", from), lab("To", to)),
       h("div", { class: "seg" }, depart, arrive),
-      lab("Date and time", when), lab("Travel party", party),
-      lab("Return trip: leave at", returnAt, "When you leave the destination; sets the Cambio booking end"), go, err, notes);
+      lab("Date and time", when), partyBox, hint,
+      lab("Return trip: leave at", returnAt), go, err, notes);
     form.addEventListener("input", save);
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!to.value.trim()) return;
       save();
-      const data = { destination: to.value.trim(), when: serviceTime(when.value), arrive_by: arriveBy, profile: party.value };
-      if (from.value.trim()) data.origin = from.value.trim();
+      const data = { destination: to.hmCoords || to.value.trim(), when: serviceTime(when.value), arrive_by: arriveBy };
+      if (members.length) data.party = members.map((m) => m.name).filter((n) => chosen.has(n)); else data.profile = profile.value;
+      if (from.hmCoords || from.value.trim()) data.origin = from.hmCoords || from.value.trim();
       if (returnAt.value) data.return_leave_at = serviceTime(returnAt.value);
-      go.disabled = true; go.textContent = "Planning...";
+      busy = true; syncGo(); go.textContent = "Planning...";
       err.textContent = "";
       try {
         const res = await planTrip(data);
@@ -382,7 +545,7 @@
       } catch (ex) {
         err.textContent = (ex && ex.message) || String(ex); // the inputs stay as they are
       } finally {
-        go.disabled = false; go.textContent = "Plan";
+        busy = false; syncGo(); go.textContent = "Plan";
       }
     });
 
@@ -390,6 +553,13 @@
     const details = h("details", { class: "trip", open: true }, h("summary", {}, "New trip"), form);
     return {
       el: details,
+      setMembers,
+      setPoint(kind, lat, lon) {
+        const input = kind === "start" ? from : to;
+        input.hmCoords = `${lat.toFixed(5)},${lon.toFixed(5)}`;
+        input.value = "Map point";
+        save();
+      },
       show(plan) {
         details.open = !(plan && matchMedia("(max-width: 800px)").matches);
         notes.replaceChildren(...((plan && plan.notes) || []).map((n) => h("div", {}, n)));
@@ -403,7 +573,8 @@
     host.append(h("style", {}, CSS));
     const mapEl = h("div", { class: "map" });
     const side = h("div", { class: "side" });
-    const trip = opts.planTrip ? tripForm(opts.planTrip) : null;
+    const trip = opts.planTrip ? tripForm(opts.planTrip, (kind) => view.clearPin(kind)) : null;
+    if (trip) trip.setMembers([], null); // the select until map data says otherwise
     const list = h("div", {});
     side.append(...(trip ? [trip.el] : []), list);
     host.append(h("div", { class: opts.dark ? "hm dark" : "hm" }, mapEl, side));
@@ -413,6 +584,29 @@
     const view = opts.provider === "google" ? googleAdapter(lib, mapEl, !!opts.dark, rightPad)
                                             : leafletAdapter(lib, mapEl, rightPad);
     let selected = null;
+    const walkChoice = new Map(); // option id -> walk the short bike leg; only while this plan is shown
+    const cardPaint = new Map(); // option id -> repaint of its card
+    const booked = new Map(); // proposal id -> text of the booking made here
+    let currentPlan = null, planSig = "";
+    const effective = (raw) => {
+      const k = walkableLeg(raw);
+      return { ...(k >= 0 && walkChoice.get(raw.id) ? asWalk(raw, k) : raw), hmPick: k };
+    };
+    function choose(id, walking) {
+      if (walking) walkChoice.set(id, true); else walkChoice.delete(id);
+      cardPaint.get(id)();
+      drawPlan(currentPlan);
+      (currentPlan.options || []).forEach((_, j) => view.style(j, j === selected));
+    }
+    // Start/destination chosen by clicking the map.
+    if (trip) {
+      view.onMapClick((lat, lon) => {
+        const set = (kind) => { trip.setPoint(kind, lat, lon); view.setPin(kind, lat, lon); view.closePopup(); };
+        view.popup(lat, lon, h("div", { class: "pick" },
+          h("button", { type: "button", class: "pick-start", textContent: "Start here", onclick: () => set("start") }),
+          h("button", { type: "button", class: "pick-end", textContent: "Destination here", onclick: () => set("end") })));
+      });
+    }
 
     // Clicking the selected card again folds it; any other click selects and unfolds.
     function select(i, fit = true) {
@@ -434,16 +628,23 @@
       view.resetOptions();
       planOptions = plan ? plan.options : [];
       if (!plan) return;
-      plan.options.forEach((opt, i) => {
+      plan.options.map(effective).forEach((opt, i) => {
         const g = view.option();
+        const fate = bikeFate(opt);
         let prev = null; // previous leg that counts (short walks do not)
         opt.legs.forEach((leg, k) => {
           view.line(g, legLine(leg), legColor(leg), leg.category === "walk",
             `${leg.line || leg.category}: ${leg.from_place.name} to ${leg.to_place.name}`, pick);
-          const change = prev && !shortWalk(leg) && prev.category !== leg.category ? changeIcon(prev, leg) : null;
+          const f = fate.get(leg);
+          const change = prev && !shortWalk(leg) && prev.category !== leg.category ? changeIcon(prev, leg, f && !f.comes) : null;
           if (k > 0) view.junction(g, leg.from_place.lat, leg.from_place.lon, change);
           if (!shortWalk(leg)) prev = leg;
         });
+        const only = countedLegs(opt);
+        if (only.length === 1) { // a single-leg journey: label on the route
+          const [lat, lon] = routeMid(legLine(only[0]));
+          view.junction(g, lat, lon, labelIcon(only[0]));
+        }
       });
       for (const [p, label] of [[plan.origin, "Start"], [plan.destination, "Destination"]]) {
         view.pin(p.lat, p.lon, label, `${label}: ${p.name}`);
@@ -496,13 +697,18 @@
     // Mode icons and line badges; Google leaves out walks under 2 minutes.
     function chipRow(opt) {
       const row = h("div", { class: "chips" });
+      const single = countedLegs(opt).length === 1;
+      const fate = bikeFate(opt);
       let first = true;
       for (const leg of opt.legs) {
         if (shortWalk(leg)) continue;
         if (!first) row.append(h("span", { class: "sep" }, "›"));
         first = false;
-        if (isTransit(leg)) row.append(badge(leg));
-        else row.append(h("span", { class: `chip ${leg.category}` }, icon(leg), mins(leg) > 1 ? `${mins(leg)}${walkMin(leg) ? ` · walk ${walkMin(leg)}` : ""}` : ""));
+        const chip = isTransit(leg) ? badge(leg)
+          : h("span", { class: `chip ${leg.category}` }, icon(leg), mins(leg) > 1 ? String(mins(leg)) : "");
+        if (fate.has(leg)) chip.title = bikeText(fate.get(leg));
+        if (single && !isTransit(leg)) chip.style.color = legColor(leg); // same colour as the label on the map
+        row.append(chip);
       }
       return row;
     }
@@ -517,15 +723,28 @@
     // One bullet per leg instead of a comma-separated sentence: mode icon (line badge for transit), then the text.
     function legList(opt) {
       const ul = h("ul", { class: "legs" });
-      for (const leg of opt.legs) {
-        if (shortWalk(leg)) continue;
+      const fate = bikeFate(opt);
+      opt.legs.forEach((leg, idx) => {
+        if (shortWalk(leg)) return;
         const to = `to ${leg.to_place.name}`;
         const text = isTransit(leg) ? `${to} · ${mins(leg)} min`
           : leg.category === "walk" ? `Walk ${km(leg.distance_m)} · ${mins(leg)} min`
-          : `${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to} · ${mins(leg)} min${walkNote(leg) ? ` · ${walkNote(leg)}` : ""}`;
-        ul.append(h("li", {}, isTransit(leg) ? badge(leg) : h("span", { class: `chip ${leg.category}` }, icon(leg)), ` ${text}`)); // space keeps textContent readable
-      }
+          : `${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to} · ${mins(leg)} min`;
+        ul.append(h("li", {}, isTransit(leg) ? badge(leg) : h("span", { class: `chip ${leg.category}` }, icon(leg)), ` ${text}`, // space keeps textContent readable
+          idx === opt.hmPick ? modePick(opt) : null, fate.has(leg) ? bikeNote(fate.get(leg)) : null));
+      });
       return ul;
+    }
+
+    // Bike or walk for a short ride that leaves the bike behind.
+    function modePick(opt) {
+      const walking = !!walkChoice.get(opt.id);
+      const btn = (cls, path, label, on, w) => {
+        const b = h("button", { type: "button", class: `${cls}${on ? " on" : ""}`, title: label, "aria-label": label }, svgIcon(path));
+        b.addEventListener("click", (e) => { e.stopPropagation(); choose(opt.id, w); });
+        return b;
+      };
+      return h("span", { class: "modepick" }, btn("pick-bike", ICONS.bike, "Bike", !walking, false), btn("pick-walk", ICONS.walk, "Walk", walking, true));
     }
 
     const bikeName = (leg) => ({ cargo_bike: "Cargo bike", stadtrad: "StadtRAD" }[leg.bike_kind] || "Bike");
@@ -535,7 +754,8 @@
       const steps = h("div", { class: "steps" });
       const place = (when, name, leg, cls) => h("div", { class: `step ${cls || ""}`, style: `--lc:${legColor(leg)}` },
         h("span", { class: "when" }, time(when)), h("span", { class: "dot" }), h("span", { class: "where" }, name));
-      for (const leg of opt.legs) {
+      const fate = bikeFate(opt);
+      opt.legs.forEach((leg, idx) => {
         steps.append(place(leg.start, leg.from_place.name, leg));
         let what;
         if (isTransit(leg)) {
@@ -543,12 +763,13 @@
           what = [badge(leg), leg.headsign ? `→ ${leg.headsign}` : "", h("div", { class: "note" }, `${n}${mins(leg)} min`)];
         } else {
           const label = leg.category === "walk" ? "Walk" : leg.category === "car" ? "Drive" : bikeName(leg);
-          what = [`${label} ${km(leg.distance_m)} · ${mins(leg)} min${walkNote(leg) ? ` · ${walkNote(leg)}` : ""}`];
+          what = [`${label} ${km(leg.distance_m)} · ${mins(leg)} min`];
         }
-        if (leg.provider_note) what.push(h("div", { class: "note" }, leg.provider_note));
+        if (idx === opt.hmPick) what.push(modePick(opt));
+        if (fate.has(leg)) what.unshift(bikeNote(fate.get(leg)));
         steps.append(h("div", { class: `conn ${leg.category === "walk" ? "walk" : ""}`, style: `--lc:${legColor(leg)}` },
           h("span", {}), h("span", { class: "rail" }), h("div", { class: "what" }, what)));
-      }
+      });
       const last = opt.legs[opt.legs.length - 1];
       steps.append(place(last.end, last.to_place.name, last, "end"));
       return steps;
@@ -566,31 +787,85 @@
         return;
       }
       list.append(h("div", { class: "meta" },
-        `${plan.origin.name} to ${plan.destination.name}` + (plan.profile ? ` (${plan.profile})` : "")));
+        `${plan.origin.name} to ${plan.destination.name}` + (plan.party ? ` (${plan.party.join(", ")})` : plan.profile ? ` (${plan.profile})` : "")));
       if (!trip) for (const n of plan.notes || []) list.append(h("div", { class: "meta" }, n)); // the form shows them otherwise
-      plan.options.forEach((opt, i) => {
-        const el = h("div", { class: "opt" },
-          h("div", { class: "head" }, h("span", { class: "times" }, `${time(opt.start)} – ${time(opt.end)}`), h("span", { class: "total" }, dur(opt.duration_s))),
-          chipRow(opt),
-          h("div", { class: "from" }, fromLine(opt)),
-          opt.strategy === "car_share" && plan.cambio_return_at ? h("div", { class: "from booking" }, `Cambio booking until ${time(plan.cambio_return_at)}`) : null,
-          legList(opt),
-          (opt.violations || []).map((r) => h("span", { class: "badge v" }, r.message)),
-          (opt.warnings || []).map((r) => h("span", { class: "badge w" }, r.message)),
-          h("div", { class: "detail" }, stepList(opt)),
-          opts.postFeedback ? feedbackUi(opt, (data.feedback || []).filter((f) => f.option_id === opt.id).reverse()) : null);
+      cardPaint.clear();
+      plan.options.forEach((raw, i) => {
+        const fb = opts.postFeedback ? feedbackUi(raw, (data.feedback || []).filter((f) => f.option_id === raw.id).reverse()) : null;
+        const book = bookingUi(raw);
+        const el = h("div", { class: "opt" });
+        const paint = () => { // classes (selected, open) stay on the card
+          const opt = effective(raw);
+          el.replaceChildren(...[
+            h("div", { class: "head" }, h("span", { class: "times" }, `${time(opt.start)} – ${time(opt.end)}`), h("span", { class: "total" }, dur(opt.duration_s))),
+            chipRow(opt),
+            h("div", { class: "from" }, fromLine(opt)),
+            opt.strategy === "car_share" && plan.cambio_return_at ? h("div", { class: "from booking" }, `Cambio booking until ${time(plan.cambio_return_at)}`) : null,
+            book,
+            legList(opt),
+            (opt.violations || []).map((r) => h("span", { class: "badge v" }, r.message)),
+            (opt.warnings || []).map((r) => h("span", { class: "badge w" }, r.message)),
+            h("div", { class: "detail" }, stepList(opt)),
+            fb].flat().filter((x) => x != null)); // replaceChildren would print null and arrays as text
+        };
+        cardPaint.set(raw.id, paint);
+        paint();
         el.addEventListener("click", () => select(i));
         list.append(el);
       });
+    }
+
+    // Booking a Cambio car: only "Confirm booking" calls the service, after showing exactly what is booked.
+    function bookingUi(raw) {
+      if (raw.strategy !== "car_share" || !opts.bookCambio) return null;
+      const a = raw.availability || {};
+      const box = h("div", { class: "book-row" });
+      box.addEventListener("click", (e) => e.stopPropagation());
+      const today = dateShort(new Date().toISOString());
+      const span = (begin, end) => `${dateShort(begin) === today ? "" : `${dateShort(begin)} `}${time(begin)}–${time(end)}`;
+      let busy = false;
+      function show(error) {
+        if (!a.checked) { box.replaceChildren(h("div", { class: "from" }, "Set a return time to book")); return; }
+        if (!a.proposal_id) { box.replaceChildren(); return; }
+        if (booked.has(a.proposal_id)) { box.replaceChildren(h("div", { class: "booked" }, booked.get(a.proposal_id))); return; }
+        const book = h("button", { type: "button", class: "book", textContent: "Book" });
+        book.addEventListener("click", confirmStep);
+        box.replaceChildren(book, error ? h("div", { class: "book-err" }, error) : null);
+      }
+      function confirmStep() {
+        const yes = h("button", { type: "button", class: "confirm-book-yes danger", textContent: "Confirm booking" });
+        const no = h("button", { type: "button", class: "confirm-book-no", textContent: "Cancel" });
+        no.addEventListener("click", () => show());
+        yes.addEventListener("click", async () => {
+          if (busy) return; // no double booking
+          busy = true; yes.disabled = true; no.disabled = true;
+          try {
+            const res = await opts.bookCambio(a.proposal_id);
+            const b = (res && res.response && res.response.booking) || {};
+            booked.set(a.proposal_id, `Booked: ${b.station || a.station} ${span(b.begin || a.begin, b.end || a.end)}${b.id ? ` (booking ${b.id})` : ""}`);
+            show();
+          } catch (e) {
+            show(`Could not book: ${(e && e.message) || e}. Plan again, the proposal may have expired.`);
+          } finally { busy = false; }
+        });
+        box.replaceChildren(
+          h("div", { class: "confirm-book" }, h("b", {}, a.station || ""), h("div", {}, a.class || ""), h("div", {}, span(a.begin, a.end))),
+          h("div", { class: "fb-actions" }, yes, no));
+      }
+      show();
+      return box;
     }
 
     return {
       map: view.map,
       select,
       update(data) {
+        currentPlan = data.plan;
+        const sig = data.plan ? data.plan.options.map((o) => o.id).join("|") : "";
+        if (sig !== planSig) { walkChoice.clear(); planSig = sig; }
         drawPlan(data.plan);
         drawList(data);
-        if (trip) trip.show(data.plan);
+        if (trip) { trip.setMembers(data.party_members || [], opts.userName); trip.show(data.plan); }
         selected = null;
         if (data.plan) { select(0, false); view.fitTrip(); } // the first option is shown in colour, folded
       },

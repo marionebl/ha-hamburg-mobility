@@ -12,6 +12,7 @@ CONF_CAMBIO_PASSWORD = "cambio_password"
 CONF_CAMBIO_PIN = "cambio_pin"
 CONF_GOOGLE_MAPS_API_KEY = "google_maps_api_key"
 CONF_GOOGLE_SERVER_API_KEY = "google_server_api_key"
+CONF_PARTY_MEMBERS = "party_members"
 
 PANEL_PATH = "hamburg-mobility"
 STATIC_URL = "/hamburg_mobility_static"

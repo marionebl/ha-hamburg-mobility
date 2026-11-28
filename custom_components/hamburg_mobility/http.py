@@ -11,7 +11,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.http import KEY_HASS
 
 from .const import CONF_GOOGLE_MAPS_API_KEY, DOMAIN
-from .data import settings
+from .data import party_members, settings
 from .services import FEEDBACK_SCHEMA, add_feedback
 
 
@@ -24,7 +24,7 @@ class HamburgMobilityMapView(HomeAssistantView):
         hass = request.app[KEY_HASS]
         body: dict[str, Any] = {
             "cambio": [], "getaround": [], "stadtrad": {"stations": [], "vehicles": []},
-            "plan": None, "feedback": [], "errors": {}, "map_provider": "osm", "generated_at": datetime.now(timezone.utc).isoformat(),
+            "plan": None, "feedback": [], "errors": {}, "party_members": [], "map_provider": "osm", "generated_at": datetime.now(timezone.utc).isoformat(),
         }
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if entries:
@@ -37,6 +37,7 @@ class HamburgMobilityMapView(HomeAssistantView):
             if d.stadtrad:
                 body["stadtrad"] = d.stadtrad.data
                 body["errors"]["stadtrad"] = d.stadtrad.error
+            body["party_members"] = [{"name": n, "kind": k} for n, k in party_members(entries[0])]
             body["plan"] = d.last_plan
             body["feedback"] = d.feedback.for_plan(d.last_plan) if d.last_plan else []
         return self.json(body)

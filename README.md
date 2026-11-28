@@ -3,7 +3,7 @@
 Plan multimodal trips in Hamburg and see car- and bike-sharing on a map.
 
 - Services that return data, so an assistant (for example Claude through an MCP server that can call Home Assistant services) can plan trips: public transport (HVV and others), own bike, bike plus transit, and Cambio car sharing, with the HVV bike rules applied.
-- A "Mobility" sidebar panel: Cambio stations, Getaround cars, StadtRAD (with a key) and the last planned trip laid out like Google Maps directions: each option is a card with its time range, duration and a chain of leg chips (mode icons, line badges in the feed's line colours), rule violations (red) and warnings (amber). Click a card for the step timeline (stops, headsign, walking distance). On the map the selected option is drawn in colour and the others in grey; click a grey route to select it. Where the mode changes (for example bike to train), the selected option shows a marker with both mode icons.
+- A "Mobility" sidebar panel: Cambio stations, Getaround cars, StadtRAD (with a key) and the last planned trip laid out like Google Maps directions: each option is a card with its time range, duration and a chain of leg chips (mode icons, line badges in the feed's line colours), rule violations (red) and warnings (amber). Click a card for the step timeline (stops, headsign, walking distance). On the map the selected option is drawn in colour and the others in grey; click a grey route to select it. Where the mode changes (for example bike to train), the selected option shows a marker with both mode icons. A single-leg journey gets a coloured label with its mode icon. After a bike leg the card says whether the bike comes along or stays locked. A short bike ride that leaves the bike behind can be switched to walking in the card (display only). Click the map to set the start or destination. A car-share card with a checked Cambio proposal has a Book button; it shows the proposal and calls `cambio_book` only after "Confirm booking".
 - A trip form above the option list in the panel (from, to, date and time, depart or arrive by, travel party, optional return time for Cambio availability). "Plan" calls `plan_trip`; the options and map update, errors show under the form, and the last inputs are remembered in the browser. On a phone it folds into "New trip" once a plan is shown.
 - Optional departure sensors per stop.
 
@@ -14,6 +14,7 @@ Plan multimodal trips in Hamburg and see car- and bike-sharing on a map.
 3. Settings, Devices & services, Add integration, "Hamburg Mobility". All fields are optional:
    - `contact`: added to the Transitous User-Agent (an email address, so the operators can reach you).
    - `stops`: comma-separated stop names, one departure sensor each.
+   - `party_members`: who can travel, `Name=kind` separated by commas, kind `adult`, `booster` (child using the car's booster seat) or `seat` (child needing an own seat), e.g. `Ada=adult, Ben=adult, Cleo=booster, Dov=seat`. The panel then shows one toggle button per member (preselected: the member named like the signed-in user's first name, else the first adult) instead of the travel party select.
    - `stadtrad_client_id`, `stadtrad_api_key`: DB API Marketplace credentials for StadtRAD.
    - `cambio_username`, `cambio_password`, `cambio_pin`: your own Cambio account, see [Cambio account](#cambio-account).
 
@@ -58,12 +59,13 @@ data:
   when: "2026-12-05 08:00:00"  # optional, default now; naive = Europe/Berlin
   arrive_by: false
   profile: adult_child
+  party: [Ada, Cleo]           # optional, overrides profile: names from party_members; needs an adult
   include_geometry: false      # route polylines are large; the map always has them
   return_leave_at: "2026-12-05 18:00:00"  # optional: when you leave the destination; sets the Cambio booking end (the panel form sends this)
   return_at: "2026-12-05 18:00:00"  # optional: when the Cambio car comes back; see Cambio account
 ```
 
-Response: `origin`, `destination` (`name`, `lat`, `lon`), `notes` (why a strategy gave nothing), `options` (id, strategy `transit|bike|bike_transit|car_share`, `legs`, `start`, `end`, `duration_s`, `transfers`, `violations`, `warnings`, `summary`, `score`; the best four: always the fastest, a bike-only trip if it takes at most 90 min, the rest by preference bike > train/bus > car with fewer legs first; options that break a rule are left out and counted in `notes`), `cambio_return_at` (end of the checked Cambio window), `bike_rule` (`restricted`, `reason`, `at`), `past_feedback` (see below), `map_path` (`/hamburg-mobility`). The full result is kept for the map and the event `hamburg_mobility_plan_updated` is fired.
+Response: `origin`, `destination` (`name`, `lat`, `lon`), `notes` (why a strategy gave nothing), `options` (id, strategy `transit|bike|bike_transit|car_share`, `legs`, `start`, `end`, `duration_s`, `transfers`, `violations`, `warnings`, `summary`, `score`; the best four: always the fastest, a bike-only trip if it takes at most 90 min, the rest by preference bike > train/bus > car with fewer legs first; options that break a rule are left out and counted in `notes`), `cambio_return_at` (end of the checked Cambio window), `party` (the resolved member names, or null), `bike_rule` (`restricted`, `reason`, `at`), `past_feedback` (see below), `map_path` (`/hamburg-mobility`). The full result is kept for the map and the event `hamburg_mobility_plan_updated` is fired.
 
 ### `hamburg_mobility.trip_feedback` and `feedback_list`
 

@@ -13,15 +13,16 @@ from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, Tex
 
 from .const import (
     CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_GOOGLE_MAPS_API_KEY,
-    CONF_GOOGLE_SERVER_API_KEY, CONF_STADTRAD_API_KEY, CONF_STADTRAD_CLIENT_ID, CONF_STOPS, DOMAIN,
+    CONF_GOOGLE_SERVER_API_KEY, CONF_PARTY_MEMBERS, CONF_STADTRAD_API_KEY, CONF_STADTRAD_CLIENT_ID, CONF_STOPS, DOMAIN,
 )
-from .core import CambioAccount, CambioAuthError, CambioError
+from .core import CambioAccount, CambioAuthError, CambioError, parse_party_members
 
 _TEXT = TextSelector()
 _SECRET = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 SCHEMA = vol.Schema({
     vol.Optional(CONF_CONTACT): _TEXT,
     vol.Optional(CONF_STOPS): _TEXT,
+    vol.Optional(CONF_PARTY_MEMBERS): _TEXT,
     vol.Optional(CONF_STADTRAD_CLIENT_ID): _TEXT,
     vol.Optional(CONF_STADTRAD_API_KEY): _SECRET,
     vol.Optional(CONF_CAMBIO_USERNAME): _TEXT,
@@ -32,7 +33,7 @@ SCHEMA = vol.Schema({
 })
 _LOGGER = logging.getLogger(__name__)
 _CAMBIO_KEYS = (CONF_CAMBIO_USERNAME, CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN)
-_CLEARABLE = (*_CAMBIO_KEYS, CONF_GOOGLE_MAPS_API_KEY, CONF_GOOGLE_SERVER_API_KEY)
+_CLEARABLE = (*_CAMBIO_KEYS, CONF_PARTY_MEMBERS, CONF_GOOGLE_MAPS_API_KEY, CONF_GOOGLE_SERVER_API_KEY)
 
 
 async def _validate(hass: HomeAssistant, data: dict[str, Any]) -> tuple[dict[str, str], str]:
@@ -40,6 +41,10 @@ async def _validate(hass: HomeAssistant, data: dict[str, Any]) -> tuple[dict[str
     Returns the errors and Cambio's own error text, which the form shows (it has no secrets)."""
     errors: dict[str, str] = {}
     detail = ""
+    try:
+        parse_party_members(data.get(CONF_PARTY_MEMBERS))
+    except ValueError as err:
+        errors[CONF_PARTY_MEMBERS] = str(err)
     user, password, pin = (data.get(k) for k in _CAMBIO_KEYS)
     if bool(user) != bool(password):
         errors["base"] = "cambio_incomplete"

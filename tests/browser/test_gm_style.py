@@ -28,7 +28,7 @@ def _leg(cat, mins, a, b, from_name, to_name, start, **kw):
     leg = {"mode": mode, "category": cat, "start": f"2026-12-05T{h:02d}:{m:02d}:00+01:00", "end": f"2026-12-05T{eh:02d}:{em:02d}:00+01:00",
            "duration_s": mins * 60, "distance_m": kw.pop("distance_m", 500.0), "line": None, "headsign": None, "geometry": [],
            "from_place": {"name": from_name, "lat": a[0], "lon": a[1]}, "to_place": {"name": to_name, "lat": b[0], "lon": b[1]},
-           "route_color": None, "route_text_color": None, "stops": None, "provider_note": None}
+           "route_color": None, "route_text_color": None, "stops": None, "provider_note": None, "carries_bike": False}
     leg.update(kw)
     return leg
 
@@ -51,7 +51,7 @@ PLAN = {
         ], "U1, bus 192"),
         _option(1, "bike_transit", [
             _leg("bike", 16, P[0], P[3], "Start", "Hbf", 600, distance_m=3800),
-            _leg("regional_rail", 46, P[3], P[4], "Hbf", "Ziel Bahnhof", 620, line="RE8", route_color="a3d9f0", route_text_color="000000", stops=4),
+            _leg("regional_rail", 46, P[3], P[4], "Hbf", "Ziel Bahnhof", 620, line="RE8", route_color="a3d9f0", route_text_color="000000", stops=4, carries_bike=True),
         ], "Bike, RE8"),
         _option(2, "car_share", [
             _leg("bike", 1, P[0], P[1], "Start", "Station", 600, distance_m=280),
@@ -82,8 +82,9 @@ def browser():
         b.close()
 
 
-def _page(browser, plan, google=False, dark=False, size="desktop", data=None):
+def _page(browser, plan, google=False, dark=False, size="desktop", data=None, user=None):
     page = browser.new_page(viewport=dict(zip(("width", "height"), SIZES[size])))
+    page.set_default_timeout(5000)
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
     page.set_content('<body style="margin:0"><div id="app"></div></body>')
     page.add_style_tag(path="/tmp/leaflet.css")
@@ -91,18 +92,24 @@ def _page(browser, plan, google=False, dark=False, size="desktop", data=None):
     if google:
         page.add_script_tag(path=str(pathlib.Path(__file__).with_name("google_stub.js")))
     page.add_script_tag(path=MAP_JS)
-    page.evaluate("""([data, google, dark]) => {
-      const opts = { dark, postFeedback: async (b) => ({ ...b, verdict: b.verdict }),
+    page.evaluate("""([data, google, dark, userName]) => {
+      const opts = { dark, userName, postFeedback: async (b) => ({ ...b, verdict: b.verdict }),
         planTrip: async (d) => { window.sent = d; return { notes: [] }; } };
       if (google) opts.provider = "google";
       window.view = HmMap.mount(document.getElementById("app"), google ? window.google.maps : window.L, opts);
       window.view.update(data);
-    }""", [dict(data or DATA, plan=plan), google, dark])
+    }""", [dict(data or DATA, plan=plan), google, dark, user])
     return page
 
 
 def _texts(page, sel):
     return page.eval_on_selector_all(sel, "els => els.map(e => e.textContent.trim().replace(/\\s+/g, ' '))")
+
+
+def _leg_texts(page, i):
+    """Bullet texts without the bike notes (those are checked on their own)."""
+    return page.locator(".opt").nth(i).locator(".legs li").evaluate_all(
+        "els => els.map(e => { const c = e.cloneNode(true); c.querySelectorAll('.bikenote').forEach((n) => n.remove()); return c.textContent.trim().replace(/\\s+/g, ' '); })")
 
 
 def _card(page, i):
@@ -116,6 +123,8 @@ def test_collapsed_card_reads_like_google_maps(browser, name, plan):
     assert all(t for t in _texts(page, ".opt .total"))
     if name != "synthetic":
         return
+    card = page.locator(".opt").first.inner_text()
+    assert "null" not in card and "[object" not in card  # no stray values in the card
     assert _texts(page, ".opt >> nth=0 >> .times") == ["10:03 – 11:08"]
     assert _texts(page, ".opt >> nth=0 >> .total") == ["1 h 5 min"]
     # walk 7 min, U1, (1 min walk skipped), 192: separators between the three chips only
@@ -130,13 +139,14 @@ def test_collapsed_card_reads_like_google_maps(browser, name, plan):
     assert _texts(page, ".opt >> nth=0 >> .from") == ["10:08 from Kellinghusenstraße"]
     # one bullet per leg (1 min walk skipped), mode icon or line badge in front, no comma-separated summary sentence
     assert _texts(page, ".opt >> nth=0 >> .legs li") == ["Walk 500 m · 7 min", "U1 to Ohlsdorf · 20 min", "192 to Ziel · 39 min"]
-    assert _texts(page, ".opt >> nth=2 >> .legs li") == ["Bike 280 m to Station · 1 min · walk 4 min", "Drive 82.4 km to Ziel · 56 min"]
+    assert _leg_texts(page, 2) == ["Bike 280 m to Station · 1 min",
+                                                         "Drive 82.4 km to Ziel · 56 min"]
     assert page.locator(".opt").first.locator(".legs li svg").count() == 3
     assert page.locator(".opt").first.locator(".legs li .chip.transit").count() == 2
     assert page.locator(".opt").first.locator(".legs").is_visible() and page.locator(".summary").count() == 0
     # option 1: bike chip with minutes, then the RE8 badge in the feed colour
     assert _texts(page, ".opt >> nth=1 >> .chips .chip") == ["16", "RE8"]
-    assert _texts(page, ".opt >> nth=1 >> .legs li") == ["Bike 3.8 km to Hbf · 16 min", "RE8 to Ziel Bahnhof · 46 min"]
+    assert _leg_texts(page, 1) == ["Bike 3.8 km to Hbf · 16 min", "RE8 to Ziel Bahnhof · 46 min"]
     assert page.locator(".opt").nth(1).locator(".chips .chip.transit").evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(163, 217, 240)"
     # option 2: bike leg of 1 minute keeps its icon without minutes; non-transit line shows mode and distance
     assert _texts(page, ".opt >> nth=2 >> .chips .chip") == ["", "56"]
@@ -158,7 +168,7 @@ def test_expanded_card_is_a_timeline(browser):
     assert page.locator(".opt").nth(1).locator(".steps").is_hidden()
     assert page.locator(".opt").first.get_by_role("button", name="Comment").is_visible()
     _card(page, 2).click(position={"x": 20, "y": 10})
-    assert "Google Routes, with traffic" in _texts(page, ".opt >> nth=2 >> .conn")[-1]
+    assert "Google Routes" not in page.locator(".opt").nth(2).inner_text()  # provider notes stay in the API, not the panel
     assert page.locator(".opt").first.locator(".steps").is_hidden()
 
 
@@ -209,7 +219,7 @@ def test_screenshots(browser, size):
 def test_return_trip_field_sends_return_leave_at(browser):
     page = _page(browser, PLAN)
     assert "Return trip: leave at" in page.locator("form.trip").inner_text()
-    assert "When you leave the destination; sets the Cambio booking end" in page.locator("form.trip").inner_text()
+    assert "sets the Cambio booking end" not in page.locator("form.trip").inner_text() and page.locator(".hint").count() == 0
     page.fill("input[name=destination]", "Ziel")
     page.fill("input[name=return_leave_at]", "2026-12-05T18:00")
     page.click("button[type=submit]")
@@ -327,16 +337,12 @@ def _bike_plan():
     return dict(PLAN, options=[_option(0, "car_share", [short, car], "Cambio"), _option(1, "bike", [long], "Bike")])
 
 
-def test_short_bike_leg_also_shows_walking_time(browser):
+def test_short_bike_leg_has_no_side_detail_about_walking(browser):
     page = _page(browser, _bike_plan())
-    assert _texts(page, ".opt >> nth=0 >> .legs li")[0] == "Bike 610 m to Falkenried · 3 min · walk 9 min"  # 608 m at 4.5 km/h
-    assert _texts(page, ".opt >> nth=0 >> .chips .chip")[0] == "3 · walk 9"
+    assert _texts(page, ".opt >> nth=0 >> .legs li")[0] == "Bike 610 m to Falkenried · 3 min"
+    assert _texts(page, ".opt >> nth=0 >> .chips .chip")[0] == "3"
     _card(page, 0).click(position={"x": 20, "y": 10})
-    assert "Bike 610 m · 3 min · walk 9 min" in _texts(page, ".opt >> nth=0 >> .conn")[0]
-    # 3479 s (58 min) is not a short ride: nothing added anywhere
-    assert "walk" not in " ".join(_texts(page, ".opt >> nth=1 >> .legs li") + _texts(page, ".opt >> nth=1 >> .chips .chip"))
-    _card(page, 1).click(position={"x": 20, "y": 10})
-    assert "walk" not in _texts(page, ".opt >> nth=1 >> .conn")[0]
+    assert "walk" not in _texts(page, ".opt >> nth=0 >> .conn")[0].lower()
 
 
 def test_screenshot_short_bike_leg(browser):
@@ -348,3 +354,54 @@ def test_screenshot_short_bike_leg(browser):
     shot = os.environ.get("HM_SHOT_DIR")
     if shot:
         page.screenshot(path=f"{shot}/gm_style_short_bike.png")
+
+
+LOCK_D = "M18 8h-1V6c0-2.76"  # start of the lock icon path
+
+
+def _bike_then(next_leg):
+    bike = _leg("bike", 10, P[0], P[1], "Start", "Lenhartz", 600, distance_m=2500, carries_bike=True)
+    return dict(PLAN, options=[_option(0, "bike_transit", [bike, next_leg], "x")])
+
+
+def _u3(**kw):
+    return _leg("u_bahn", 20, P[1], P[4], "Lenhartz", "Ziel", 610, line="U3", route_color="ffdc01", route_text_color="000000", stops=5, **kw)
+
+
+def test_bike_that_comes_along_is_said_so_and_has_no_lock(browser):
+    page = _page(browser, _bike_then(_u3(carries_bike=True)))
+    assert _texts(page, ".opt >> nth=0 >> .legs li .bikenote") == ["Bike comes along"]
+    assert page.locator(".legs li .bikenote svg").count() == 1
+    assert page.locator(".opt .chips .chip.transit").get_attribute("title") == "Bike comes along"
+    _card(page, 0).click(position={"x": 20, "y": 10})
+    assert _texts(page, ".opt >> nth=0 >> .conn .bikenote") == ["Bike comes along"]
+    assert LOCK_D not in "".join(page.eval_on_selector_all(".bikenote svg path", "els => els.map(e => e.getAttribute('d'))"))
+    from urllib.parse import unquote
+    src = page.evaluate("""() => { let u = null; window.view.map.eachLayer((l) => { if (l.options && l.options.icon && l.options.icon.options.iconUrl) u = l.options.icon.options.iconUrl; }); return u; }""")
+    assert LOCK_D not in unquote(src)
+
+
+def test_locked_bike_is_said_so_with_a_lock_badge_on_the_marker(browser):
+    car = _leg("car", 30, P[1], P[4], "Lenhartz", "Ziel", 612, distance_m=40000, carries_bike=False, provider_note="lock it at the station")
+    plan = _bike_then(car)
+    page = _page(browser, plan)
+    assert _texts(page, ".opt >> nth=0 >> .legs li .bikenote") == ["Bike locked at Lenhartz"]
+    d = page.eval_on_selector_all(".legs li .bikenote svg path", "els => els.map(e => e.getAttribute('d'))")
+    assert d and d[0].startswith(LOCK_D)
+    _card(page, 0).click(position={"x": 20, "y": 10})
+    assert _texts(page, ".opt >> nth=0 >> .conn .bikenote") == ["Bike locked at Lenhartz"]
+    assert "lock it at the station" not in page.locator(".opt").first.inner_text()
+    marks = _leaflet_marks(page)
+    assert len(marks["change"]) == 1 and _svg(marks["change"][0]["src"]).count(LOCK_D) == 1
+    page = _page(browser, plan, google=True)
+    m = page.evaluate("__g.markers.filter((m) => m.o.visible && m.o.icon && m.o.icon.url).map((m) => m.o.icon.url)")
+    assert len(m) == 1 and _svg(m[0]).count(LOCK_D) == 1
+
+
+def test_no_note_after_the_last_bike_leg_or_a_skipped_walk_gap(browser):
+    bike = _leg("bike", 10, P[0], P[1], "Start", "Lenhartz", 600, distance_m=2500, carries_bike=True)
+    walk = _leg("walk", 1, P[1], P[1], "Lenhartz", "Gleis", 610, distance_m=50)
+    page = _page(browser, dict(PLAN, options=[_option(0, "bike_transit", [bike, walk, _u3(carries_bike=True)], "x"),
+                                              _option(1, "bike", [bike], "y")]))
+    assert _texts(page, ".opt >> nth=0 >> .legs li .bikenote") == ["Bike comes along"]  # the 1 min walk is skipped
+    assert page.locator(".opt >> nth=1 >> .bikenote").count() == 0  # the bike arrives with the rider
