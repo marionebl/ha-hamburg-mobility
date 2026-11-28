@@ -82,7 +82,7 @@ def browser():
         b.close()
 
 
-def _page(browser, plan, google=False, dark=False, size="desktop", **extra):
+def _page(browser, plan, google=False, dark=False, size="desktop", data=None):
     page = browser.new_page(viewport=dict(zip(("width", "height"), SIZES[size])))
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
     page.set_content('<body style="margin:0"><div id="app"></div></body>')
@@ -97,7 +97,7 @@ def _page(browser, plan, google=False, dark=False, size="desktop", **extra):
       if (google) opts.provider = "google";
       window.view = HmMap.mount(document.getElementById("app"), google ? window.google.maps : window.L, opts);
       window.view.update(data);
-    }""", [dict(DATA, plan=plan), google, dark])
+    }""", [dict(data or DATA, plan=plan), google, dark])
     return page
 
 
@@ -130,7 +130,7 @@ def test_collapsed_card_reads_like_google_maps(browser, name, plan):
     assert _texts(page, ".opt >> nth=0 >> .from") == ["10:08 from Kellinghusenstraße"]
     # one bullet per leg (1 min walk skipped), mode icon or line badge in front, no comma-separated summary sentence
     assert _texts(page, ".opt >> nth=0 >> .legs li") == ["Walk 500 m · 7 min", "U1 to Ohlsdorf · 20 min", "192 to Ziel · 39 min"]
-    assert _texts(page, ".opt >> nth=2 >> .legs li") == ["Bike 280 m to Station · 1 min", "Drive 82.4 km to Ziel · 56 min"]
+    assert _texts(page, ".opt >> nth=2 >> .legs li") == ["Bike 280 m to Station · 1 min · walk 4 min", "Drive 82.4 km to Ziel · 56 min"]
     assert page.locator(".opt").first.locator(".legs li svg").count() == 3
     assert page.locator(".opt").first.locator(".legs li .chip.transit").count() == 2
     assert page.locator(".opt").first.locator(".legs").is_visible() and page.locator(".summary").count() == 0
@@ -283,3 +283,68 @@ def test_screenshot_bike_to_train_change(browser):
     if shot:
         page.wait_for_timeout(300)
         page.screenshot(path=f"{shot}/gm_style_mode_change.png")
+
+
+SHARING = {
+    "cambio": [{"name": "Cambio X", "lat": 53.58, "lon": 9.97, "vehicle_count": 3, "classes": [{"name": "M"}]}],
+    "getaround": [{"lat": 53.57, "lon": 9.98, "type_name": "Golf"}],
+    "stadtrad": {"stations": [{"name": "SR", "lat": 53.59, "lon": 9.99, "vehicles_available": 2}], "vehicles": [{"lat": 53.6, "lon": 9.9}]},
+    "errors": {}, "feedback": [],
+}
+SHARING_COLORS = ["#e53935", "#039be5", "#c62828"]
+
+
+def test_leaflet_has_no_layer_control_or_sharing_markers(browser):
+    page = _page(browser, PLAN, data=SHARING)
+    assert page.locator(".leaflet-control-layers").count() == 0
+    assert page.evaluate("""(colors) => { let n = 0; window.view.map.eachLayer((l) => {
+        if (l instanceof L.CircleMarker && colors.includes(l.options.fillColor)) n++; }); return n; }""", SHARING_COLORS) == 0
+
+
+def test_google_has_no_layer_control_or_sharing_markers(browser):
+    page = _page(browser, PLAN, google=True, data=SHARING)
+    assert page.locator("input[type=checkbox]").count() == 0
+    assert page.evaluate("(c) => __g.markers.filter((m) => m.o.icon && c.includes(m.o.icon.fillColor)).length", SHARING_COLORS) == 0
+
+
+def test_no_plan_keeps_home_view_and_does_not_throw(browser):
+    errors = []
+    for google in (False, True):
+        page = _page(browser, None, google=google, data=SHARING)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.evaluate("window.view.update({ ...%s, plan: null })" % json.dumps(SHARING))
+        assert page.locator(".opt").count() == 0
+    page = _page(browser, None, data=SHARING)
+    c = page.evaluate("[window.view.map.getCenter().lat, window.view.map.getCenter().lng, window.view.map.getZoom()]")
+    assert abs(c[0] - 53.5511) < 0.01 and abs(c[1] - 9.9937) < 0.01 and c[2] == 11
+    assert errors == []
+
+
+def _bike_plan():
+    short = _leg("bike", 3, P[0], P[1], "Start", "Falkenried", 600, distance_m=608, duration_s=151)
+    long = _leg("bike", 58, P[0], P[4], "Start", "Ziel", 600, distance_m=12000, duration_s=3479)
+    car = _leg("car", 56, P[1], P[4], "Falkenried", "Ziel", 603, distance_m=82400)
+    return dict(PLAN, options=[_option(0, "car_share", [short, car], "Cambio"), _option(1, "bike", [long], "Bike")])
+
+
+def test_short_bike_leg_also_shows_walking_time(browser):
+    page = _page(browser, _bike_plan())
+    assert _texts(page, ".opt >> nth=0 >> .legs li")[0] == "Bike 610 m to Falkenried · 3 min · walk 9 min"  # 608 m at 4.5 km/h
+    assert _texts(page, ".opt >> nth=0 >> .chips .chip")[0] == "3 · walk 9"
+    _card(page, 0).click(position={"x": 20, "y": 10})
+    assert "Bike 610 m · 3 min · walk 9 min" in _texts(page, ".opt >> nth=0 >> .conn")[0]
+    # 3479 s (58 min) is not a short ride: nothing added anywhere
+    assert "walk" not in " ".join(_texts(page, ".opt >> nth=1 >> .legs li") + _texts(page, ".opt >> nth=1 >> .chips .chip"))
+    _card(page, 1).click(position={"x": 20, "y": 10})
+    assert "walk" not in _texts(page, ".opt >> nth=1 >> .conn")[0]
+
+
+def test_screenshot_short_bike_leg(browser):
+    page = _page(browser, _bike_plan(), dark=True)
+    page.evaluate("document.querySelector('.hm').style.setProperty('--card-background-color', '#1c1c1c');"
+                  "document.querySelector('.hm').style.setProperty('--primary-text-color', '#e1e1e1');"
+                  "document.querySelector('.hm').style.setProperty('--primary-background-color', '#111')")
+    _card(page, 0).click(position={"x": 20, "y": 10})
+    shot = os.environ.get("HM_SHOT_DIR")
+    if shot:
+        page.screenshot(path=f"{shot}/gm_style_short_bike.png")

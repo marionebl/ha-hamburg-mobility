@@ -124,6 +124,9 @@
   const km = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
   const isTransit = (leg) => !["walk", "bike", "car"].includes(leg.category);
   const mins = (leg) => Math.round(leg.duration_s / 60);
+  // A short bike ride also shows what the same distance takes on foot (4.5 km/h).
+  const walkMin = (leg) => (leg.category === "bike" && leg.duration_s < 300 ? Math.ceil(leg.distance_m / 1.25 / 60) : 0);
+  const walkNote = (leg) => (walkMin(leg) ? `walk ${walkMin(leg)} min` : "");
   const shortWalk = (leg) => leg.category === "walk" && leg.duration_s < 120; // Google leaves these out
 
   function legColor(leg) {
@@ -180,8 +183,6 @@
     return pts;
   }
 
-  const LAYER_NAMES = ["Cambio stations", "Getaround cars", "StadtRAD", "Trip options"];
-
   // The two adapters are the only code that knows a map library. Items are opaque handles.
   function leafletAdapter(L, mapEl, rightPad) {
     const map = L.map(mapEl).setView([53.5511, 9.9937], 11);
@@ -191,25 +192,20 @@
       // OSM blocks tile requests without a Referer; the HA frontend's policy strips it.
       referrerPolicy: "strict-origin-when-cross-origin",
     }).addTo(map);
-    const layers = {};
-    for (const n of LAYER_NAMES) layers[n] = (n === "Trip options" ? L.featureGroup() : L.layerGroup()).addTo(map);
-    L.control.layers(null, layers, { collapsed: true, position: "topleft" }).addTo(map);
+    const trips = L.featureGroup().addTo(map);
     // The panel container may get its size after mount.
     setTimeout(() => map.invalidateSize(), 0);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
     const groups = [];
     return {
       map,
-      clear(layer) { layers[layer].clearLayers(); },
-      dot(layer, lat, lon, color, r, popup) {
-        layers[layer].addLayer(L.circleMarker([lat, lon], { radius: r, color, weight: 1, fillColor: color, fillOpacity: 0.7 }).bindPopup(popup));
-      },
+      clear() { trips.clearLayers(); },
       pin(lat, lon, title, text) {
-        L.marker([lat, lon], { title }).bindPopup(text).addTo(layers["Trip options"]);
+        L.marker([lat, lon], { title }).bindPopup(text).addTo(trips);
       },
       // Starts a new option; its lines are added with line() and styled together.
       option() {
-        const g = L.featureGroup().addTo(layers["Trip options"]);
+        const g = L.featureGroup().addTo(trips);
         groups.push(g);
         return groups.length - 1;
       },
@@ -243,7 +239,7 @@
       },
       fitOption(opt) { map.fitBounds(groups[opt].getBounds(), pad()); },
       fitTrip() {
-        const b = layers["Trip options"].getBounds();
+        const b = trips.getBounds();
         if (b.isValid()) map.fitBounds(b, pad());
       },
     };
@@ -257,7 +253,7 @@
                                     zoomControlOptions: { position: gm.ControlPosition.LEFT_BOTTOM },
                                     cameraControlOptions: { position: gm.ControlPosition.LEFT_BOTTOM } });
     const info = new gm.InfoWindow();
-    const items = Object.fromEntries(LAYER_NAMES.map((n) => [n, []])); // overlays per toggle
+    const items = [];
     const optionLines = [];
     const ll = (lat, lon) => ({ lat, lng: lon });
     // Strings become text nodes: InfoWindow would parse a string as HTML.
@@ -265,24 +261,7 @@
       info.setContent(typeof content === "string" ? document.createTextNode(content) : content);
       if (atClick) { info.setPosition(e.latLng); info.open({ map }); } else info.open({ map, anchor: overlay });
     });
-    // One checkbox per layer, like Leaflet's layer control.
-    const ctl = document.createElement("div");
-    ctl.style.cssText = "background:#fff;color:#222;margin:10px;padding:6px 8px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.3);font:12px system-ui,sans-serif";
-    const visible = {};
-    for (const n of LAYER_NAMES) {
-      visible[n] = true;
-      const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: true });
-      cb.addEventListener("change", () => {
-        visible[n] = cb.checked;
-        for (const o of items[n]) o.setMap(cb.checked ? map : null);
-      });
-      const label = document.createElement("label");
-      label.style.cssText = "display:block;cursor:pointer";
-      label.append(cb, ` ${n}`);
-      ctl.append(label);
-    }
-    map.controls[gm.ControlPosition.TOP_LEFT].push(ctl);
-    const add = (layer, o) => { items[layer].push(o); o.setMap(visible[layer] ? map : null); return o; };
+    const add = (o) => { items.push(o); o.setMap(map); return o; };
     const bounds = (lines) => {
       const b = new gm.LatLngBounds();
       for (const l of lines) if (!l.hmJunction) l.getPath().forEach((p) => b.extend(p));
@@ -300,23 +279,17 @@
     const fit = (b) => { if (!b.isEmpty()) map.fitBounds(b, { top: 30, bottom: 30, left: 30, right: 30 + rightPad() }); };
     return {
       map,
-      clear(layer) {
-        for (const o of items[layer]) o.setMap(null);
-        items[layer].length = 0;
-      },
-      dot(layer, lat, lon, color, r, content) {
-        // A symbol marker is sized in pixels like Leaflet's circleMarker; a Circle would be in metres.
-        const m = add(layer, new gm.Marker({ position: ll(lat, lon), icon: { path: gm.SymbolPath.CIRCLE, scale: r,
-          fillColor: color, fillOpacity: 0.7, strokeColor: color, strokeWeight: 1 } }));
-        popup(m, content, false);
+      clear() {
+        for (const o of items) o.setMap(null);
+        items.length = 0;
       },
       pin(lat, lon, title, text) {
-        const m = add("Trip options", new gm.Marker({ position: ll(lat, lon), title }));
+        const m = add(new gm.Marker({ position: ll(lat, lon), title }));
         popup(m, text, false);
       },
       option() { optionLines.push([]); return optionLines.length - 1; },
       line(opt, pts, color, dotted, tip, pick) {
-        const l = add("Trip options", new gm.Polyline({ path: pts.map(([a, b]) => ll(a, b)) }));
+        const l = add(new gm.Polyline({ path: pts.map(([a, b]) => ll(a, b)) }));
         l.hmDotted = dotted; l.hmColor = color; l.hmOn = false;
         // A grey route selects its option; the selected one shows its description.
         l.addListener("click", (e) => {
@@ -330,7 +303,7 @@
         const icon = change
           ? { url: change.url, scaledSize: new gm.Size(change.w, change.h), anchor: new gm.Point(change.w / 2, change.h / 2) }
           : { path: gm.SymbolPath.CIRCLE, scale: 5, fillColor: "#fff", fillOpacity: 1, strokeColor: "#444", strokeWeight: 2 };
-        const m = add("Trip options", new gm.Marker({ position: ll(lat, lon), visible: false, zIndex: 3, icon }));
+        const m = add(new gm.Marker({ position: ll(lat, lon), visible: false, zIndex: 3, icon }));
         m.hmJunction = true;
         optionLines[opt].push(m);
       },
@@ -441,29 +414,6 @@
                                             : leafletAdapter(lib, mapEl, rightPad);
     let selected = null;
 
-    function drawSharing(data) {
-      for (const k of ["Cambio stations", "Getaround cars", "StadtRAD"]) view.clear(k);
-      for (const s of data.cambio || []) {
-        const classes = (s.classes || []).map((c) => c.name).join(", ") || "unknown";
-        view.dot("Cambio stations", s.lat, s.lon, "#e53935", 7, h("div", {},
-          h("b", {}, s.name), h("br"), `Classes: ${classes}`, h("br"), `Cars: ${s.vehicle_count}`, h("br"),
-          h("i", {}, "Availability is not live")));
-      }
-      for (const v of data.getaround || []) {
-        view.dot("Getaround cars", v.lat, v.lon, "#039be5", 4, h("div", {},
-          h("b", {}, v.type_name || "Getaround car"), h("br"),
-          v.seats ? `${v.seats} seats` : "", v.rent_url ? h("div", {}, h("a", { href: v.rent_url, target: "_blank", rel: "noopener" }, "Open")) : null));
-      }
-      const sr = data.stadtrad || {};
-      for (const s of sr.stations || []) {
-        view.dot("StadtRAD", s.lat, s.lon, "#c62828", 5, h("div", {},
-          h("b", {}, s.name), h("br"), s.vehicles_available != null ? `${s.vehicles_available} bikes` : ""));
-      }
-      for (const v of sr.vehicles || []) {
-        view.dot("StadtRAD", v.lat, v.lon, "#c62828", 4, h("div", {}, h("b", {}, "StadtRAD")));
-      }
-    }
-
     // Clicking the selected card again folds it; any other click selects and unfolds.
     function select(i, fit = true) {
       const reopen = i === selected && fit;
@@ -480,7 +430,7 @@
     const pick = (i) => select(i);
     let planOptions = [];
     function drawPlan(plan) {
-      view.clear("Trip options");
+      view.clear();
       view.resetOptions();
       planOptions = plan ? plan.options : [];
       if (!plan) return;
@@ -552,7 +502,7 @@
         if (!first) row.append(h("span", { class: "sep" }, "›"));
         first = false;
         if (isTransit(leg)) row.append(badge(leg));
-        else row.append(h("span", { class: `chip ${leg.category}` }, icon(leg), mins(leg) > 1 ? String(mins(leg)) : ""));
+        else row.append(h("span", { class: `chip ${leg.category}` }, icon(leg), mins(leg) > 1 ? `${mins(leg)}${walkMin(leg) ? ` · walk ${walkMin(leg)}` : ""}` : ""));
       }
       return row;
     }
@@ -572,7 +522,7 @@
         const to = `to ${leg.to_place.name}`;
         const text = isTransit(leg) ? `${to} · ${mins(leg)} min`
           : leg.category === "walk" ? `Walk ${km(leg.distance_m)} · ${mins(leg)} min`
-          : `${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to} · ${mins(leg)} min`;
+          : `${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to} · ${mins(leg)} min${walkNote(leg) ? ` · ${walkNote(leg)}` : ""}`;
         ul.append(h("li", {}, isTransit(leg) ? badge(leg) : h("span", { class: `chip ${leg.category}` }, icon(leg)), ` ${text}`)); // space keeps textContent readable
       }
       return ul;
@@ -593,7 +543,7 @@
           what = [badge(leg), leg.headsign ? `→ ${leg.headsign}` : "", h("div", { class: "note" }, `${n}${mins(leg)} min`)];
         } else {
           const label = leg.category === "walk" ? "Walk" : leg.category === "car" ? "Drive" : bikeName(leg);
-          what = [`${label} ${km(leg.distance_m)} · ${mins(leg)} min`];
+          what = [`${label} ${km(leg.distance_m)} · ${mins(leg)} min${walkNote(leg) ? ` · ${walkNote(leg)}` : ""}`];
         }
         if (leg.provider_note) what.push(h("div", { class: "note" }, leg.provider_note));
         steps.append(h("div", { class: `conn ${leg.category === "walk" ? "walk" : ""}`, style: `--lc:${legColor(leg)}` },
@@ -638,7 +588,6 @@
       map: view.map,
       select,
       update(data) {
-        drawSharing(data);
         drawPlan(data.plan);
         drawList(data);
         if (trip) trip.show(data.plan);
