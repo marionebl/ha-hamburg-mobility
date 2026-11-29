@@ -386,3 +386,15 @@ async def test_bike_transit_asks_transitous_without_buses(session, api):
     assert bt and all("BUS" not in q["transitModes"] and "SUBWAY" in q["transitModes"] for q in bt)
     transit = [q for q in api.calls if q.get("preTransitModes") == "WALK" and q.get("transitModes") != ""]
     assert transit and all("transitModes" not in q for q in transit)  # without a bike, buses are fine
+
+
+def test_cambio_return_uses_motorway_speed_for_long_trips():
+    from hm_core.models import Place
+    from datetime import timedelta
+    from hm_core.planner import _cambio_return
+    home, far = Place("Home", 53.5876, 9.9782), Place("Far", 48.1372, 11.5756)  # about 640 km straight line
+    leave = datetime(2026, 12, 5, 10, 0, tzinfo=BERLIN)
+    back = _cambio_return(leave, home, far)
+    # a real drive of this length takes about 8-9 h; at city speed the estimate was over 20 h
+    assert timedelta(hours=8) < back - leave < timedelta(hours=11)
+    assert back.minute % 15 == 0

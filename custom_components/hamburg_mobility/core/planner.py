@@ -38,6 +38,8 @@ _BIKE_MAX_PREPOST_S = 30 * 60  # server default is 15 min
 _CAR_MAX_DIRECT_S = 4 * 3600  # server default (30 min) drops coast trips
 # Only places the Cambio booking window for arrive_by, where the drive is not routed yet (about 40 km/h).
 _CAR_MPS = 11.0
+_CITY_M = 20_000
+_MOTORWAY_MPS = 25.0  # 90 km/h average including breaks
 _CAR_URBAN_MPS = 25 / 3.6  # estimate for the unrouted drive station -> home
 _HOME_STOP_S = 5 * 60  # loading the family and the seat
 # Secured, day-bookable Radstationen; every other rail stop is treated as free racks.
@@ -656,7 +658,9 @@ async def _route_stadtrad(client: TransitousClient, options: list[Option], when:
 def _cambio_return(leave: datetime, o: Place, d: Place) -> datetime:
     """The car must be back at the station: leave time + estimated drive back + 15 min, up to the quarter hour."""
     leave = leave.replace(tzinfo=BERLIN) if leave.tzinfo is None else leave
-    back = leave + timedelta(seconds=haversine_m(o.lat, o.lon, d.lat, d.lon) * _DETOUR / _CAR_MPS + 15 * 60)
+    road_m = haversine_m(o.lat, o.lon, d.lat, d.lon) * _DETOUR
+    city_m = min(road_m, _CITY_M)  # beyond the city the drive back is mostly motorway
+    back = leave + timedelta(seconds=city_m / _CAR_MPS + (road_m - city_m) / _MOTORWAY_MPS + 15 * 60)
     q = back.replace(second=0, microsecond=0)
     return q + timedelta(minutes=(-q.minute) % 15) if q < back or q.minute % 15 else q
 
