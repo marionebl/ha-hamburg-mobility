@@ -77,13 +77,30 @@
   .hm .edit-err { color: #c62828; font-size: 12px; margin-top: 4px; }
   .hm .sep { opacity: .5; font-size: 12px; }
   .hm .from { font-size: 12px; color: var(--secondary-text-color, #757575); }
-  .hm .legs { list-style: none; margin: 6px 0 2px; padding: 0; font-size: 13px; }
-  .hm .legs li { min-height: 24px; }
+  .hm .legs { list-style: none; margin: 8px 0 4px; padding: 0; font-size: 13px; --dur-w: 66px; --neutral: rgba(128,128,128,.55); }
+  .hm .legs li { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; }
+  .hm .lrail { position: relative; justify-self: center; width: 16px; }
+  .hm .lleg .lrail::before { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; border-left: 3px solid var(--lc); }
+  .hm .lleg.walk .lrail::before { border-left: 3px dotted var(--lc); }
+  .hm .lstop .lrail::before { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; width: 3px; background: linear-gradient(to bottom, var(--up, transparent) 50%, var(--down, transparent) 50%); }
+  .hm .lstop .lrail::after { content: ""; position: absolute; top: 50%; left: 3px; width: 10px; height: 10px; margin-top: -5px; box-sizing: border-box; border-radius: 50%;
+        border: 3px solid var(--secondary-text-color, #757575); background: var(--card-background-color, #fff); }
+  .hm .lstop { min-height: 28px; align-items: center; font-weight: 600; }
+  .hm .lstop .lname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hm .lstop .lbody { display: flex; align-items: center; gap: 6px; }
+  .hm .lstop .ltime { flex: none; width: var(--dur-w); text-align: right; font-weight: 400; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--secondary-text-color, #757575); }
+  .hm .lleg { padding: 5px 0; }
+  .hm .lbody { min-width: 0; }
   .hm .lrow { display: flex; align-items: center; gap: 6px; min-height: 24px; flex-wrap: nowrap; }
-  .hm .lrow .chip { flex: none; }
+  .hm .licon { flex: none; box-sizing: border-box; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; color: var(--secondary-text-color, #757575); }
+  .hm .licon svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+  .hm .licon svg.second-bike { margin-left: -6px; }
+  .hm .licon.two svg { width: 16px; height: 16px; }
+  .hm .lline { flex: none; font-weight: 700; font-size: 12px; line-height: 16px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--lc); white-space: nowrap; }
+  .hm .lline.fill { color: var(--lt); background: var(--lc); }
   .hm .ltext { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hm .ldur { flex: none; white-space: nowrap; margin-left: auto; }
-  .hm .legs .bikenote { margin-left: 24px; }
+  .hm .ldur { flex: none; width: var(--dur-w); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .hm .legs .bikenote { margin-left: 30px; }
   .hm .bikenote { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
   .hm .bikenote svg { width: 14px; height: 14px; fill: currentColor; }
   .hm .bikenote.along { color: #2e9e5b; }
@@ -126,7 +143,13 @@
   .hm .divider { display: flex; justify-content: center; margin: 22px 0; color: var(--secondary-text-color, #757575); opacity: .45; }
   .hm .divider svg { width: 120px; height: 10px; }
   .hm .fgroup { display: block; }
-  .hm details.trip > summary { display: none; min-height: 44px; align-items: center; cursor: pointer; font-weight: 600; }
+  .hm details.trip > summary { display: flex; min-height: 44px; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; list-style: none; }
+  .hm details.trip > summary::-webkit-details-marker { display: none; }
+  .hm details.trip > summary .tsum-line { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 14px; }
+  .hm details.trip > summary .tsum-label { flex: 1 1 auto; }
+  .hm details.trip[open] > summary .tsum-line, .hm details.trip:not([open]) > summary .tsum-label { display: none; }
+  .hm details.trip > summary svg { flex: none; width: 20px; height: 20px; transition: transform .15s; }
+  .hm details.trip[open] > summary svg { transform: rotate(180deg); }
   .hm .trip label { display: block; margin-bottom: 8px; font-size: 12px; opacity: .85; }
   .hm .trip input, .hm .trip select { box-sizing: border-box; width: 100%; min-height: 44px; margin-top: 2px; padding: 0 8px; font: inherit;
         font-size: 16px; color: inherit; background: var(--card-background-color, #fff); border: 1px solid rgba(128,128,128,.6); border-radius: 8px; }
@@ -208,7 +231,7 @@
   .hm .list-head button { min-height: 36px; }
   .hm details.saved { margin-bottom: 12px; }
   .hm details.saved > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
-  .hm .saved-item { border: 1px solid rgba(128,128,128,.35); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
+  .hm .saved-item { cursor: pointer; border: 1px solid rgba(128,128,128,.35); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
   .hm .saved-item .name { font-weight: 600; }
   .hm .route-group .group-title { font-size: 12px; opacity: .75; margin: 6px 0 4px; text-transform: none; }
   .hm .also-possible { font-size: 12px; opacity: .75; margin: 10px 0 6px; padding-top: 8px; border-top: 1px solid rgba(128,128,128,.35); }
@@ -223,6 +246,8 @@
   .hm .saved-item .fb-actions button { min-height: 36px; }
   .hm .book-row { margin: 6px 0 2px; }
   .hm .book-row .confirm-book { margin: 4px 0 6px; }
+  .hm .db-book { display: inline-block; margin: 6px 0 2px; padding: 8px 12px; border-radius: 6px; background: #c8102e; color: #fff; text-decoration: none; font-size: 13px; }
+  .hm .db-book-hint { font-size: 12px; opacity: .8; margin-bottom: 4px; }
   .hm .book-err { color: #c62828; font-size: 12px; margin-top: 4px; }
   .hm .booked { font-weight: 600; color: #2e9e5b; }
   .hm .modepick { display: inline-flex; margin-left: 6px; flex: none; }
@@ -265,7 +290,6 @@
   .hm .trip-err { color: #c62828; font-size: 13px; margin-top: 6px; }
   .hm .trip-notes { font-size: 12px; opacity: .75; margin-top: 6px; }
   @media (max-width: 800px) {
-    .hm details.trip > summary { display: flex; }
     .hm .divider { margin: 16px 0; }
     .hm .divider svg { width: 96px; }
     .hm { height: auto; }
@@ -1095,7 +1119,9 @@
     const pmSum = setAttrs(h("button", { type: "button", class: "pm-sum" }, figs, sumTxt, chev), { "aria-expanded": "false" });
     const pmBody = h("div", { class: "pm-body", hidden: true }, partyBox, modesWrap);
     const pm = h("div", { class: "pm" }, pmSum, chip, pmBody);
+    let syncSummaryHook = null;
     function syncSummary() {
+      if (syncSummaryHook) syncSummaryHook();
       const on = members.filter((m) => chosen.has(m.name));
       figs.replaceChildren(...on.map(figure));
       const modes = modesOff.size ? `${MODES.length - modesOff.size} of ${MODES.length} modes` : "All modes";
@@ -1244,7 +1270,26 @@
     });
 
     // On a phone the form folds away once a plan is shown.
-    const details = h("details", { class: "trip", open: true }, h("summary", {}, "New trip"), form);
+    // The summary row has a chevron; collapsed it shows one line: places, time and party. A click is the user's choice and stays
+    // while a route is open; with no route the form starts expanded again.
+    const tsumChev = svgFrom('<path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>');
+    const tsumLine = h("span", { class: "tsum-line" });
+    const tsum = h("summary", {}, h("span", { class: "tsum-label" }, "New trip"), tsumLine, tsumChev);
+    const details = h("details", { class: "trip", open: true }, tsum, form);
+    let userFold = null;
+    tsum.addEventListener("click", () => { userFold = details.open ? "closed" : "open"; });
+    function syncLine() {
+      const place = (f) => f.input.value.trim() || f.input.placeholder || "";
+      const [d, t] = (when.value || "").split("T");
+      const day = d ? new Date(`${d}T12:00:00`).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" }) : "";
+      const on = members.filter((m) => chosen.has(m.name));
+      const who = members.length ? partyText(on.map((m) => m.name), members) : profile.selectedOptions[0].textContent;
+      tsumLine.textContent = [`${place(from)} → ${place(to)}`, day ? `${day} ${t || ""}`.trim() : "", who].filter(Boolean).join(" · ");
+    }
+    form.addEventListener("input", syncLine);
+    form.addEventListener("change", syncLine);
+    syncSummaryHook = syncLine;
+    syncLine();
     return {
       el: details,
       setMembers,
@@ -1280,7 +1325,9 @@
       draftId: () => draftId,
       show(plan) {
         hasPlan = !!plan;
-        details.open = !(plan && matchMedia("(max-width: 800px)").matches);
+        if (!plan) userFold = null; // no route: expanded again
+        details.open = userFold ? userFold === "open" : !(plan && matchMedia("(max-width: 800px)").matches);
+        syncLine();
       },
     };
   }
@@ -1529,34 +1576,54 @@
       return main.edited ? editedName(main) : carLabel(opt, main) ? `${carLabel(opt, main)} · ${km(main.distance_m)}` : `${main.category === "car" ? "Drive" : bikeName(main)} · ${km(main.distance_m)}`;
     }
 
-    // One bullet per leg instead of a comma-separated sentence: mode icon (line badge for transit), then the text.
+    // The collapsed card as a journey: a rail with a dot at the start, every change point and the destination (the place as its own
+    // row, with the time), and between them one row per leg: icon, line badge (transit), short text, duration.
     function legList(opt) {
       const ul = h("ul", { class: "legs" });
       const fate = bikeFate(opt), locked = lockedBikes(opt);
-      opt.legs.forEach((leg, idx) => {
-        if (shortWalk(leg)) return;
+      const NEUTRAL = "var(--neutral)";
+      const railColor = (leg) => (leg && isTransit(leg) ? legColor(leg) : NEUTRAL);
+      const shown = opt.legs.map((leg, idx) => ({ leg, idx })).filter(({ leg }) => !shortWalk(leg));
+      const stop = (name, when, prev, next) => {
+        const li = h("li", { class: "lstop" }, h("span", { class: "lrail" }), h("div", { class: "lbody" },
+          h("span", { class: "lname", title: name }, name), h("span", { class: "ltime" }, when ? time(when) : "")));
+        if (prev) li.style.setProperty("--up", railColor(prev));
+        if (next) li.style.setProperty("--down", railColor(next));
+        ul.append(li);
+      };
+      shown.forEach(({ leg, idx }, n) => {
+        const prev = n ? shown[n - 1].leg : null;
+        if (leg.category !== "stay" && !(prev && prev.category === "stay")) {
+          stop(prev ? prev.to_place.name : leg.from_place.name, prev && !isTransit(leg) ? prev.end : leg.start, prev, leg);
+        }
         const to = `to ${leg.to_place.name}`;
-        // One row per leg: icon, text (cut with an ellipsis when long), duration. The title keeps the full text.
-        const [main, took] = isTransit(leg) ? [to, `${dur(leg.duration_s)}`]
-          : leg.category === "stay" ? [`Stop at ${leg.from_place.name}`, leg.duration_s >= 60 ? dur(leg.duration_s) : ""]
-          : leg.edited ? [editedName(leg), `${dur(leg.duration_s)}`]
-          : carLabel(opt, leg) ? [carLabel(opt, leg), `${dur(leg.duration_s)}`]
-          : leg.category === "walk" ? [`Walk ${km(leg.distance_m)}`, `${dur(leg.duration_s)}`]
-          : isStadtrad(leg) ? [`StadtRAD ${leg.from_place.name} → ${leg.to_place.name}`, `${dur(leg.duration_s)}`] // both docks; distance in the tooltip
-          : [`${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to}`, `${dur(leg.duration_s)}`];
-        const mark = isTransit(leg) ? badge(leg)
-          : h("span", { class: `chip ${leg.category}`, title: locked.has(leg) ? bikeText(locked.get(leg)) : "" }, ...icons(opt, leg, locked.has(leg)));
-        ul.append(h("li", {},
-          h("div", { class: "lrow" }, mark, " ", h("span", { class: "ltext", title: isStadtrad(leg) ? `${main} · ${km(leg.distance_m)} · ${took}` : `${main} · ${took}` }, main),
-            h("span", { hidden: true }, " · "), h("span", { class: "ldur" }, took), leg.edited ? h("span", { class: "pencil" }, svgIcon(PENCIL)) : null, idx === opt.hmPick ? modePick(opt) : null),
-          fate.has(leg) ? bikeNote(fate.get(leg)) : null, pickUp(opt, idx)));
+        // The place names are in the stop rows, so the text is short. The title keeps the full text.
+        const [main, took, full] = isTransit(leg) ? [leg.headsign ? `→ ${leg.headsign}` : "", dur(leg.duration_s), to]
+          : leg.category === "stay" ? [`Stop at ${leg.from_place.name}`, leg.duration_s >= 60 ? dur(leg.duration_s) : "", ""]
+          : leg.edited ? [editedName(leg), dur(leg.duration_s), ""]
+          : carLabel(opt, leg) ? [carLabel(opt, leg), dur(leg.duration_s), ""]
+          : leg.category === "walk" ? [`Walk ${km(leg.distance_m)}`, dur(leg.duration_s), to]
+          : isStadtrad(leg) ? [`StadtRAD ${leg.from_place.name} → ${leg.to_place.name}`, dur(leg.duration_s), ""] // both docks; distance in the tooltip
+          : [`${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)}`, dur(leg.duration_s), to];
+        const ic = icons(opt, leg, locked.has(leg));
+        const mark = h("span", { class: `licon ${leg.category}${ic.length > 1 ? " two" : ""}`, title: locked.has(leg) ? bikeText(locked.get(leg)) : "" }, ...ic);
+        if (isTransit(leg)) mark.style.color = legColor(leg);
+        const line = isTransit(leg) && leg.line
+          ? h("span", { class: `lline${leg.route_color ? " fill" : ""}`, style: `--lc:${legColor(leg)};--lt:${legTextColor(leg)}` }, leg.line) : null;
+        const title = [main, full].filter(Boolean).join(" ");
+        ul.append(h("li", { class: `lleg ${leg.category}`, style: `--lc:${railColor(leg)}` }, h("span", { class: "lrail" }), h("div", { class: "lbody" },
+          h("div", { class: "lrow" }, mark, line, h("span", { class: "ltext", title: isStadtrad(leg) ? `${main} · ${km(leg.distance_m)} · ${took}` : `${title} · ${took}` }, main),
+            h("span", { class: "ldur" }, took), leg.edited ? h("span", { class: "pencil" }, svgIcon(PENCIL)) : null, idx === opt.hmPick ? modePick(opt) : null),
+          fate.has(leg) ? bikeNote(fate.get(leg)) : null, pickUp(opt, idx))));
         const sr = opt.stadtrad_for_second_adult; // the second adult's StadtRAD ride, one bullet in the style of other StadtRAD rides
         if (sr && twoBikes(opt, leg) && !opt.legs.slice(0, idx).some((l) => twoBikes(opt, l))) {
           const text = `StadtRAD ${sr.from} → ${sr.to}`;
-          ul.append(h("li", { class: "second-adult" }, h("div", { class: "lrow" },
-            h("span", { class: "chip bike", title: "StadtRAD" }, icon({ category: "bike", bike_kind: "stadtrad" }, false)), " ",
-            h("span", { class: "ltext", title: text }, text), h("span", { class: "ldur" }, ""))));
+          ul.append(h("li", { class: "lleg second-adult bike", style: "--lc:var(--neutral)" }, h("span", { class: "lrail" }), h("div", { class: "lbody" }, h("div", { class: "lrow" },
+            h("span", { class: "licon bike", title: "StadtRAD" }, icon({ category: "bike", bike_kind: "stadtrad" }, false)),
+            h("span", { class: "ltext", title: text }, text), h("span", { class: "ldur" }, "")))));
         }
+        const next = shown[n + 1];
+        if (!next && leg.category !== "stay") stop(leg.to_place.name, leg.end, leg, null);
       });
       return ul;
     }
@@ -1666,7 +1733,7 @@
             legList(opt),
             (opt.violations || []).map((r) => h("span", { class: "badge v" }, r.message)),
             (opt.warnings || []).map((r) => h("span", { class: "badge w" }, r.message)),
-            h("div", { class: "detail" }, stepList(opt), editUi(raw), saveTrip(raw, plan)),
+            h("div", { class: "detail" }, stepList(opt), dbBookLink(raw, plan), editUi(raw), saveTrip(raw, plan)),
             fb].flat().filter((x) => x != null)); // replaceChildren would print null and arrays as text
         };
         cardPaint.set(raw.id, paint);
@@ -1674,6 +1741,17 @@
         el.addEventListener("click", () => select(i));
         list.append(el);
       });
+    }
+
+    // Link to the bahn.de search for the DB train part; bahn.de books for adults here, children are added there.
+    function dbBookLink(raw, plan) {
+      const b = raw.db_booking;
+      if (!b || !/^https:\/\/www\.bahn\.de\//.test(b.url)) return null;
+      const kids = plan.party ? plan.party.some((n) => { const m = partyMembers.find((x) => x.name === n); return m && m.kind !== "adult"; })
+        : ["adult_child", "adult_two_children", "family"].includes(plan.profile);
+      const a = h("a", { class: "db-book", href: b.url, target: "_blank", rel: "noopener noreferrer", textContent: "Book on bahn.de" });
+      a.addEventListener("click", (e) => e.stopPropagation());
+      return h("div", { class: "db-book-row" }, a, kids ? h("div", { class: "db-book-hint" }, "Children: add them on bahn.de") : null);
     }
 
     // Save this one trip (the option and its query); an opened saved trip is overwritten under its own id.
@@ -1720,7 +1798,8 @@
       let plans;
       try { plans = await opts.listSaved(); } catch (x) { savedList.replaceChildren(h("div", { class: "fb-err" }, errorText(x))); return; }
       const group = (title, status) => {
-        const rows = plans.filter((r) => (r.status || "planned") === status);
+        const rows = plans.filter((r) => (r.status || "planned") === status)
+          .sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at))); // newest first
         return h("div", { class: `route-group ${status}` }, h("div", { class: "group-title" }, title),
           ...(rows.length ? rows.map(savedItem) : [h("div", { class: "meta" }, "Nothing here yet.")]));
       };
@@ -1765,6 +1844,7 @@
         h("button", { type: "button", class: "saved-delete-yes danger", textContent: "Yes", onclick: () => run(async () => { await opts.deletePlan({ id: rec.id }); if (trip && trip.draftId() === rec.id) trip.setDraft(null); await refreshSaved(); }) }),
         h("button", { type: "button", class: "saved-delete-no", textContent: "No", onclick: paint }));
       paint();
+      item.addEventListener("click", (e) => { if (!e.target.closest("button, a")) run(() => openSaved(rec.id)); }); // tapping the row opens it
       const when = isDraft ? `${rec.options} option${rec.options === 1 ? "" : "s"} · updated ${time(rec.updated_at || rec.created_at)}` : `${dateShort(rec.created_at)} ${time(rec.created_at)}`;
       item.append(h("div", { class: "name" }, rec.name), h("div", { class: "when" }, when), isDraft ? null : chips, actions, err);
       return item;
@@ -1885,7 +1965,13 @@
       },
       setZones: showZones,
       setHass,
+      // A plan made elsewhere only changes this list.
+      refreshRoutes() { if (savedBox && savedBox.open) return refreshSaved(); },
       update(data) {
+        if (savedBox) { // no route open: the list is the start screen; an opened or new route folds it
+          if (!data.plan) { if (!savedBox.open) savedBox.open = true; else if (!lastData.plan) refreshSaved(); }
+          else if (!lastData.plan) savedBox.open = false;
+        }
         lastData = data;
         currentPlan = data.plan;
         partyMembers = data.party_members || [];

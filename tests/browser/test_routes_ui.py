@@ -184,7 +184,7 @@ def test_route_link_while_the_panel_is_open_switches_the_route(browser):
 
 
 def test_route_link_with_an_unknown_id_shows_the_error_and_keeps_the_form(browser):
-    page = _panel(browser, query="?route=zz", pre=lambda p: p.add_init_script(
+    page = _panel(browser, query="?route=zz", fresh=True, pre=lambda p: p.add_init_script(
         "window.failSvc = 'plan_open'; window.failWith = new Error(\"Unknown saved plan id 'zz'\")"))
     page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelector('.route-link-err')")
     assert _q(page, ".route-link-err").inner_text() == "Unknown saved plan id 'zz'"

@@ -21,7 +21,7 @@ def _icons(page, sel):
 def test_cargo_bike_plus_bike_shows_both_icons_in_chip_and_leg_row(browser):
     page = _page(browser, _plan(["cargo_bike", "bike"]))
     assert _icons(page, ".opt >> nth=0 >> .chips .chip.bike svg") == ["cargo-bike", "bike"]
-    assert _icons(page, ".opt >> nth=0 >> .legs li .chip.bike svg") == ["cargo-bike", "bike"]
+    assert _icons(page, ".opt >> nth=0 >> .legs li .licon.bike svg") == ["cargo-bike", "bike"]
     a, b = (page.locator(".opt >> nth=0 >> .chips .chip.bike svg").nth(i).bounding_box() for i in (0, 1))
     assert b["x"] >= a["x"] + a["width"] - 1 and abs(a["y"] - b["y"]) < 2  # side by side
     assert page.locator(".legs li.second-adult").count() == 0  # no StadtRAD line without the second adult's ride
@@ -32,8 +32,8 @@ def test_cargo_bike_plus_stadtrad_adds_one_bullet_with_the_stations(browser):
     assert _icons(page, ".opt >> nth=0 >> .chips .chip.bike svg") == ["cargo-bike", "stadtrad"]
     assert page.locator(".opt >> nth=0 >> .legs li.second-adult").count() == 1
     row = page.locator(".opt >> nth=0 >> .legs li.second-adult")
-    assert row.inner_text().strip() == "StadtRAD Dock Nord → Dock Sued" and _icons(page, ".opt >> nth=0 >> .legs li.second-adult svg") == ["stadtrad"]
-    assert page.locator(".opt >> nth=0 >> .legs li").count() == 2  # cargo ride, StadtRAD bullet
+    assert row.locator(".ltext").inner_text().strip() == "StadtRAD Dock Nord → Dock Sued" and _icons(page, ".opt >> nth=0 >> .legs li.second-adult svg") == ["stadtrad"]
+    assert page.locator(".opt >> nth=0 >> .legs li.lleg").count() == 2  # cargo ride, StadtRAD bullet
 
 
 def test_a_single_bike_option_is_unchanged(browser):

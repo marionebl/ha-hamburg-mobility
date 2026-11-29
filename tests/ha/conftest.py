@@ -34,6 +34,8 @@ def _clear_core_caches():
     transitous._GEOCODE_CACHE.clear()
     from custom_components.hamburg_mobility.core import google
     google._PLACE_CACHE.clear(); google._PLACE_TYPES.clear()
+    from custom_components.hamburg_mobility.core import db_booking
+    db_booking._STATIONS.clear()
 
 
 @pytest.fixture

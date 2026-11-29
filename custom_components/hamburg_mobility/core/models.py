@@ -86,6 +86,7 @@ class Option(_Serializable):
     stadtrad_for_second_adult: dict[str, str] | None = None  # {"from": station, "to": station}
     speculative: bool = False  # the tail after the last long-distance train is replaced by a pick-up car
     rental: dict[str, str] | None = None  # {"station": ..., "name": ...}: a rental car near a train stop
+    db_booking: dict[str, str] | None = None  # {"url", "from", "to", "departure"}: bahn.de search for the DB train part
 
 
 @dataclass

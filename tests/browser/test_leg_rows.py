@@ -68,3 +68,37 @@ def test_every_leg_has_a_navigate_link_for_google_maps(browser):
     assert q[2]["travelmode"] == ["walking"] and q[2]["dir_action"] == ["navigate"]
     assert links.nth(0).get_attribute("target") == "_blank" and "noopener" in links.nth(0).get_attribute("rel")
     assert links.nth(0).get_attribute("href").startswith("https://www.google.com/maps/dir/?api=1&")
+
+
+def _journey_plan():
+    legs = [_leg("bike", 21, P[0], P[1], "Home", "Hamburg Hbf", 600, distance_m=5000),
+            _leg("long_distance", 163, P[1], P[2], "Hamburg Hbf", "Essen Hbf", 630, line="ICE 1", headsign="Essen"),
+            _leg("car", 33, P[2], P[4], "Essen Hbf", "Barbara & Karl", 800, distance_m=23400)]
+    return dict(PLAN, options=[_option(0, "transit", legs, "x")])
+
+
+def test_stop_rows_are_start_change_points_and_destination_in_order(browser):
+    page = _page(browser, _journey_plan())
+    names = page.locator(".opt >> nth=0 >> .legs li.lstop .lname").all_inner_texts()
+    assert names == ["Home", "Hamburg Hbf", "Essen Hbf", "Barbara & Karl"]
+    order = page.locator(".opt >> nth=0 >> .legs li").evaluate_all("els => els.map((e) => e.classList.contains('lstop') ? 's' : 'l')")
+    assert "".join(order) == "slslsls"  # a stop, a leg, ... ending on the destination
+    assert page.locator(".opt >> nth=0 >> .legs li.lstop .ltime").first.inner_text() == "10:00"
+
+
+def test_every_leg_icon_box_has_the_same_size_and_durations_line_up(browser):
+    page = _page(browser, _journey_plan())
+    boxes = page.locator(".opt >> nth=0 >> .legs .licon").evaluate_all("els => els.map((e) => { const b = e.getBoundingClientRect(); return [b.width, b.height, b.x]; })")
+    assert len(boxes) == 3 and len({tuple(b) for b in boxes}) == 1  # same size, same column
+    assert page.locator(".opt >> nth=0 >> .legs .licon").evaluate_all("els => els.map((e) => getComputedStyle(e).backgroundColor)") == ["rgba(0, 0, 0, 0)"] * 3  # no pill behind any icon
+    right = page.locator(".opt >> nth=0 >> .legs .ldur").evaluate_all("els => els.map((e) => { const b = e.getBoundingClientRect(); return [b.width, Math.round(b.right)]; })")
+    assert len({tuple(r) for r in right}) == 1  # one column, one width
+    badge = page.locator(".opt >> nth=0 >> .legs .lline")
+    assert badge.inner_text() == "ICE 1" and badge.bounding_box()["height"] <= 18
+
+
+def test_screenshots_journey_layout(browser):
+    for name, size in (("desktop", "desktop"), ("mobile", "mobile")):
+        page = _page(browser, _journey_plan(), size=size)
+        if os.environ.get("HM_SHOT_DIR"):
+            page.locator(".opt").first.screenshot(path=f"{os.environ['HM_SHOT_DIR']}/journey_{name}.png")

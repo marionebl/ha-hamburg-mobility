@@ -34,7 +34,7 @@ def test_choosing_walk_updates_leg_times_total_lock_and_map_style(browser):
     assert page.locator(".opt >> nth=0 >> .legs li svg[data-icon=bike-locked]").count() == 1
     assert _leaflet_strokes(page)[0][0] == "#2e9e5b"
     page.locator(f".opt >> nth=0 >> {PICK} .pick-walk").click()
-    assert _texts(page, ".opt >> nth=0 >> .legs li")[0] == "Walk 610 m · 9 min"
+    assert __import__("test_gm_style")._leg_texts(page, 0)[0] == "Walk 610 m · 9 min"
     assert _texts(page, ".opt >> nth=0 >> .times") == ["09:54 – 10:58"]  # the walk still ends when the car starts
     assert _texts(page, ".opt >> nth=0 >> .total") == ["1 h 4 min"]
     assert page.locator(".opt >> nth=0 >> svg[data-icon=bike-locked]").count() == 0

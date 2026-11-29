@@ -2,6 +2,7 @@
 from .cambio_account import CambioAccount, CambioAuthError, CambioError, Proposal
 from .cambio import CLASS_PROFILES, CambioClient, CambioStation, CapacityProfile, VehicleClass
 from .gbfs import GETAROUND_HAMBURG, STADTRAD_HAMBURG, GbfsClient, GbfsStation, GbfsVehicle
+from .db_booking import attach_db_booking, build_url as db_booking_url, rail_span
 from .edit import MODES as EDIT_MODES, edit_legs, estimate_drive, reset_legs
 from .party import ICONS as PARTY_ICONS, KINDS as PARTY_KINDS, parse_party, parse_party_members, parse_party_rules, profile_for
 from .models import PROFILES, Departure, Leg, Option, Place, Profile, RuleResult

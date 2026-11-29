@@ -108,13 +108,14 @@ class HamburgMobilityPanel extends HTMLElement {
         notice = `Google Maps did not load (${errorText(err)}); showing OpenStreetMap.`;
       }
     }
-    this._data = data;
+    this._data = data = { ...data, plan: null }; // a fresh start: the plan the server holds is not shown unless a route is opened
     if (!this._view) await this._useOsm(notice);
     if (!this._view) return; // no map library at all; the host shows why
     this._view.update(data);
     this._syncZones();
-    // The service stores a new plan, then fires this event.
-    this._unsub = await this._hass.connection.subscribeEvents(() => this._planning || this._reload(), "hamburg_mobility_plan_updated");
+    // The service stores a new plan, then fires this event. A plan made elsewhere (chat) only refreshes the Routes list;
+    // the panel shows what it planned or opened itself.
+    this._unsub = await this._hass.connection.subscribeEvents(() => this._planning || (this._view.refreshRoutes && this._view.refreshRoutes()), "hamburg_mobility_plan_updated");
     this._onNav = () => this._openFromUrl();
     window.addEventListener("popstate", this._onNav);
     window.addEventListener("location-changed", this._onNav);

@@ -18,7 +18,8 @@ def _plan():
 
 def test_stadtrad_rides_are_labelled_and_never_locked(browser):
     page = _page(browser, _plan())
-    bullets = _texts(page, ".opt >> nth=0 >> .legs li")
+    from test_gm_style import _leg_texts
+    bullets = _leg_texts(page, 0)
     assert [b for b in bullets if b.startswith("StadtRAD")] == ["StadtRAD Dock A → Dock B · 5 min", "StadtRAD Dock C → Dock D · 5 min"]  # both stations, in order
     _card(page, 0).click(position={"x": 20, "y": 10})
     conn = " | ".join(_texts(page, ".opt >> nth=0 >> .conn"))

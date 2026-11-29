@@ -112,8 +112,8 @@ def _texts(page, sel):
 
 def _leg_texts(page, i):
     """Bullet texts without the bike notes (those are checked on their own)."""
-    return page.locator(".opt").nth(i).locator(".legs li").evaluate_all(
-        "els => els.map(e => { const c = e.cloneNode(true); c.querySelectorAll('.bikenote').forEach((n) => n.remove()); return c.textContent.trim().replace(/\\s+/g, ' '); })")
+    return page.locator(".opt").nth(i).locator(".legs li.lleg").evaluate_all(
+        "els => els.map(e => [...e.querySelectorAll('.lline, .ltext, .ldur')].map((x) => x.textContent.trim()).filter(Boolean).join(' · '))")
 
 
 def _card(page, i):
@@ -142,15 +142,15 @@ def test_collapsed_card_reads_like_google_maps(browser, name, plan):
     assert page.locator(".opt").first.locator(".chips .chip.transit").last.evaluate("e => getComputedStyle(e).backgroundColor") != "rgba(0, 0, 0, 0)"
     assert _texts(page, ".opt >> nth=0 >> .from") == ["10:08 from Kellinghusenstraße"]
     # one bullet per leg (1 min walk skipped), mode icon or line badge in front, no comma-separated summary sentence
-    assert _texts(page, ".opt >> nth=0 >> .legs li") == ["Walk 500 m · 7 min", "U1 to Ohlsdorf · 20 min", "192 to Ziel · 39 min"]
-    assert _leg_texts(page, 2) == ["Bike 280 m to Station · 1 min",
-                                                         "Drive 82.4 km to Ziel · 56 min"]
-    assert page.locator(".opt").first.locator(".legs li svg").count() == 3
-    assert page.locator(".opt").first.locator(".legs li .chip.transit").count() == 2
+    assert _leg_texts(page, 0) == ["Walk 500 m · 7 min", "U1 · → Norderstedt Mitte · 20 min", "192 · → Ziel · 39 min"]
+    assert _leg_texts(page, 2) == ["Bike 280 m · 1 min",
+                                                         "Drive 82.4 km · 56 min"]
+    assert page.locator(".opt").first.locator(".legs li.lleg svg").count() == 3
+    assert page.locator(".opt").first.locator(".legs li .lline").count() == 2
     assert page.locator(".opt").first.locator(".legs").is_visible() and page.locator(".summary").count() == 0
     # option 1: bike chip with minutes, then the RE8 badge in the feed colour
     assert _texts(page, ".opt >> nth=1 >> .chips .chip") == ["16", "RE8"]
-    assert _leg_texts(page, 1) == ["Bike 3.8 km to Hbf · 16 min", "RE8 to Ziel Bahnhof · 46 min"]
+    assert _leg_texts(page, 1) == ["Bike 3.8 km · 16 min", "RE8 · 46 min"]
     assert page.locator(".opt").nth(1).locator(".chips .chip.transit").evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(163, 217, 240)"
     # option 2: bike leg of 1 minute keeps its icon without minutes; non-transit line shows mode and distance
     assert _texts(page, ".opt >> nth=2 >> .chips .chip") == ["", "56"]
@@ -326,7 +326,7 @@ def _bike_plan():
 
 def test_short_bike_leg_has_no_side_detail_about_walking(browser):
     page = _page(browser, _bike_plan())
-    assert _texts(page, ".opt >> nth=0 >> .legs li")[0] == "Bike 610 m to Falkenried · 3 min"
+    assert _leg_texts(page, 0)[0] == "Bike 610 m · 3 min"
     assert _texts(page, ".opt >> nth=0 >> .chips .chip")[0] == "3"
     _card(page, 0).click(position={"x": 20, "y": 10})
     assert "walk" not in _texts(page, ".opt >> nth=0 >> .conn")[0].lower()

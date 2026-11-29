@@ -82,9 +82,9 @@ def test_reset_is_shown_only_for_an_edited_option(browser):
 
 def test_edited_leg_shows_its_label_mode_icon_and_a_pencil(browser):
     page = _panel(browser, plan=_plan(edited=True))
-    rows = _q(page, ".opt .legs li").evaluate_all("els => els.map((e) => e.textContent.trim().replace(/\\s+/g, ' '))")
+    rows = _q(page, ".opt .legs li.lleg").evaluate_all("els => els.map((e) => [...e.querySelectorAll('.ltext, .ldur')].map((x) => x.textContent.trim()).filter(Boolean).join(' · '))")
     assert rows[-1] == "Pickup · 25 min"
-    last = _q(page, ".opt .legs li").last
+    last = _q(page, ".opt .legs li.lleg").last
     assert last.locator("svg[data-icon=car]").count() == 1 and last.locator(".pencil svg").count() == 1
     assert _q(page, ".opt .legs li .pencil").count() == 1  # only the edited leg
 

@@ -20,7 +20,7 @@ def _plan(availability):
     return dict(PLAN, options=[transit, cs])
 
 
-def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=None, states=None, folded=False, rules=None, opened=None, query=""):
+def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=None, states=None, folded=False, rules=None, opened=None, query="", fresh=False, saved=()):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(5000)
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
@@ -33,15 +33,15 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=
         pre(page)  # extra routes, registered last so they win
     page.goto(f"https://hm.test/index.html{query}")
     data = dict(DATA, plan=plan or _plan(availability), map_provider="osm", party_members=members or [], party_rules=rules or [])
-    page.evaluate("""async ([data, mode, states, opened]) => {
+    page.evaluate("""async ([data, mode, states, opened, saved]) => {
       await import('/hamburg-mobility-panel.js?v=t');
-      window.opened = []; window.open = (...a) => { window.opened.push(a); return null; }; window.calls = []; window.saved = []; window.cur = null; window.openData = opened; window.mode = mode; window.release = null;
+      window.opened = []; window.open = (...a) => { window.opened.push(a); return null; }; window.calls = []; window.saved = saved; window.cur = null; window.openData = opened; window.mode = mode; window.release = null;
       const el = document.createElement('hamburg-mobility-panel');
       document.body.style.margin = '0'; document.body.append(el);
       el.hass = {
         user: { name: 'Test User' }, states,
         callApi: async (method, path) => { if (String(path).includes('suggest')) return []; window.reloads = (window.reloads || 0) + 1; return window.cur || data; },
-        connection: { subscribeEvents: async () => () => {} },
+        connection: { subscribeEvents: async (cb) => { window.planUpdated = cb; return () => {}; } },
         callWS: async (msg) => { (window.wsCalls ||= []).push(msg); if (window.planGate) await window.planGate(msg); return { response: { notes: [] } }; },
         callService: async (...args) => {
           const svc = args[1];
@@ -58,7 +58,12 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=
                                                         begin: '2026-12-05T10:15:00+01:00', end: '2026-12-05T18:00:00+01:00' } } };
         },
       };
-    }""", [data, mode, states or {}, opened])
+    }""", [data, mode, states or {}, opened, list(saved)])
+    if fresh:  # the panel starts empty even though the server holds a plan; the saved list is the start screen
+        page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelector('details.saved')")
+        return page
+    if not query:  # tests of the plan cards work with a plan that was just planned from the form (the panel does not show the server's last plan)
+        page.evaluate("async () => { const el = document.querySelector('hamburg-mobility-panel'); while (!el._unsub) await new Promise((r) => setTimeout(r, 10)); await el._reload(); }")
     page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length >= 1")
     if not folded:  # party and modes are folded by default; most tests work with them open
         page.evaluate("() => { const r = document.querySelector('hamburg-mobility-panel').shadowRoot; const b = r.querySelector('.pm-sum'); if (b && r.querySelector('.pm-body').hidden) b.click(); }")

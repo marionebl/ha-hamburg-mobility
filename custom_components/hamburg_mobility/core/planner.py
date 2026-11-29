@@ -12,6 +12,7 @@ import aiohttp
 
 from .cambio import CLASS_PROFILES, _UNKNOWN_CLASS, CambioClient, CambioStation, VehicleClass
 from .cambio_account import CambioAccount, CambioError, Proposal
+from .db_booking import attach_db_booking
 from .gbfs import GbfsStation
 from .geo import haversine_m
 from .google import GoogleClient, GoogleError
@@ -785,6 +786,7 @@ async def plan_trip_result(
         notes.append(f"car_share: skipped, trip under {CAR_MIN_TRIP_M / 1000:.0f} km")
     for i, opt in enumerate(options, 1):
         opt.id = f"{opt.strategy}-{i}"
+    await attach_db_booking(session, options, profile.adults)
     return TripResult(options, o, d, notes, return_at)
 
 
