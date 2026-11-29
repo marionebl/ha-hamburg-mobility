@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.location import has_location
 
+from .core.models import Place
 from .const import (
     CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_GOOGLE_SERVER_API_KEY, CONF_STADTRAD_API_KEY,
     CONF_PARTY_MEMBERS, CONF_PARTY_RULES, CONF_STADTRAD_CLIENT_ID, CONF_STOPS,
@@ -59,8 +60,8 @@ def home_location(hass: HomeAssistant) -> tuple[float, float]:
     return hass.config.latitude, hass.config.longitude
 
 
-def resolve_place(hass: HomeAssistant, value: str | None) -> str | tuple[float, float]:
-    """Free text stays text (geocoded later); "lat,lon" and located entities become coordinates."""
+def resolve_place(hass: HomeAssistant, value: str | None) -> str | tuple[float, float] | Place:
+    """Free text stays text (geocoded later); "lat,lon" becomes coordinates; located entities keep their name."""
     if value is None or not value.strip():
         return home_location(hass)
     text = value.strip()
@@ -70,7 +71,7 @@ def resolve_place(hass: HomeAssistant, value: str | None) -> str | tuple[float, 
         state = hass.states.get(text)
         if state is None or not has_location(state):
             raise ValueError(f"Entity {text} not found or has no latitude/longitude")
-        return float(state.attributes["latitude"]), float(state.attributes["longitude"])
+        return Place(state.name, float(state.attributes["latitude"]), float(state.attributes["longitude"]))
     return text
 
 

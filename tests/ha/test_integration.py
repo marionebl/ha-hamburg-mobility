@@ -36,7 +36,7 @@ async def test_plan_trip_summaries_no_geometry_by_default_and_map_view(hass, set
     assert all("geometry" not in leg for o in res["options"] for leg in o["legs"])
     assert res["map_path"] == "/hamburg-mobility"
     assert res["bike_rule"]["restricted"] is False
-    assert res["origin"]["name"] == "53.57760,9.97630"  # zone.home became coordinates
+    assert res["origin"]["name"] == hass.states.get("zone.home").name  # entities keep their name
 
     res = await call("plan_trip", origin="zone.home", destination="Blankenese",
                      when="2026-12-05T07:30:00", include_geometry=True)
