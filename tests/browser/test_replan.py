@@ -119,3 +119,49 @@ def test_spinner_while_replanning_and_a_late_answer_does_not_overwrite(browser):
     page.wait_for_timeout(500)
     assert page.evaluate("window.reloads") == 1  # the late answer did not reload over the newer result
     assert page.evaluate("window.wsCalls[1].service_data.when") == "2031-03-05 08:30:00"
+
+
+def _times(page, when, back):
+    page.fill("input[name=when]", when)
+    page.fill("input[name=return_leave_at]", back)
+    page.wait_for_timeout(100)
+
+
+def test_moving_the_trip_time_moves_the_return_by_the_same_delta_with_one_plan(browser):
+    page = _page(browser, PLAN)
+    _ready(page)
+    _times(page, "2031-03-05T08:00", "2031-03-05T20:00")
+    page.wait_for_timeout(1000)
+    page.evaluate("window.sentAll = []")
+    page.fill("input[name=when]", "2031-03-05T09:00")
+    assert page.input_value("input[name=return_leave_at]") == "2031-03-05T21:00"
+    page.wait_for_function("window.sentAll.length >= 1")
+    page.wait_for_timeout(1000)
+    sent = page.evaluate("window.sentAll")
+    assert len(sent) == 1 and sent[0]["when"] == "2031-03-05 09:00:00" and sent[0]["return_leave_at"] == "2031-03-05 21:00:00"
+
+
+def test_a_return_before_the_trip_is_corrected_to_two_hours_after_rounded_up(browser):
+    page = _page(browser, PLAN)
+    _ready(page)
+    page.fill("input[name=when]", "2031-03-05T08:07")
+    page.wait_for_timeout(1000)
+    page.evaluate("window.sentAll = []")
+    page.fill("input[name=return_leave_at]", "2031-03-05T07:00")
+    assert page.input_value("input[name=return_leave_at]") == "2031-03-05T10:15"
+    page.wait_for_function("window.sentAll.length >= 1")
+    page.wait_for_timeout(1000)
+    sent = page.evaluate("window.sentAll")
+    assert len(sent) == 1 and sent[0]["return_leave_at"] == "2031-03-05 10:15:00"
+    page.fill("input[name=return_leave_at]", "2031-03-05T12:00")  # a later return stays as typed
+    assert page.input_value("input[name=return_leave_at]") == "2031-03-05T12:00"
+
+
+def test_moving_the_trip_past_the_return_corrects_it_and_an_empty_return_stays_empty(browser):
+    page = _page(browser, PLAN)
+    page.fill("input[name=when]", "2031-03-05T08:00")
+    page.fill("input[name=when]", "2031-03-05T09:30")
+    assert page.input_value("input[name=return_leave_at]") == ""
+    page.fill("input[name=return_leave_at]", "2031-03-05T10:00")
+    page.fill("input[name=when]", "2031-03-05T10:00")  # same delta rule: the return moves with it, and stays after the trip
+    assert page.input_value("input[name=return_leave_at]") == "2031-03-05T10:30"

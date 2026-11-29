@@ -26,9 +26,8 @@ def test_buttons_render_from_map_data_with_icons(browser):
     assert _texts(page, "form.trip .member") == ["Ada", "Ben", "Cleo", "Dov"]
     assert page.locator(".member svg").count() == 4
     assert page.locator("select[name=profile]").count() == 0
-    # adults and children get different icons
-    d = page.eval_on_selector_all(".member svg path", "els => els.map(e => e.getAttribute('d'))")
-    assert d[0] == d[1] and d[2] == d[3] and d[0] != d[2]
+    # without an icon in the data the figure follows the kind
+    assert page.eval_on_selector_all(".member svg", "els => els.map(e => e.dataset.figure)") == ["adult-tall", "adult-tall", "child", "toddler"]
     assert all(h >= 44 for h in page.eval_on_selector_all(".member", "els => els.map(e => e.getBoundingClientRect().height)"))
 
 

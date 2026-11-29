@@ -60,6 +60,21 @@ plan_trip:
       selector:
         text:
           multiple: true
+    exclude:
+      description: "Modes of transport to leave out, so no request is made for them. bike: the own normal bike. cargo_bike: the cargo bike (family profiles). Either leaves out its bike strategies for profiles that use it; a Cambio car is then reached on foot, or by the pickup variant when a child seat must come along. stadtrad: no StadtRAD variants. rapid: U-Bahn, S-Bahn, A-Bahn. bus. train: regional and long-distance rail. ferry. car_share: no Cambio car. Applies to every segment when via is set."
+      example: "bus, ferry"
+      selector:
+        select:
+          multiple: true
+          options:
+            - bike
+            - cargo_bike
+            - stadtrad
+            - rapid
+            - bus
+            - train
+            - ferry
+            - car_share
 sharing_nearby:
   description: "List shared vehicles near a location, nearest first: Cambio stations (station-based cars; the car count is NOT live), Getaround cars (live positions) and StadtRAD bikes (live, only when an API key is configured). Each result has provider, name, distance_m, lat, lon, classes (vehicle types), count and a live flag; Cambio results also have station_id."
   fields:

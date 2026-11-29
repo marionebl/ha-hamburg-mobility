@@ -20,7 +20,7 @@ def _plan(availability):
     return dict(PLAN, options=[transit, cs])
 
 
-def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None):
+def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=None):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(5000)
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
@@ -29,6 +29,8 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None):
     page.route("https://hm.test/**", lambda r: r.fulfill(
         path=str(FRONTEND / r.request.url.split("/")[-1].split("?")[0]), content_type="text/javascript; charset=utf-8")
         if r.request.url.split("/")[-1].split("?")[0].endswith(".js") else r.fulfill(body="<body></body>", content_type="text/html"))
+    if pre:
+        pre(page)  # extra routes, registered last so they win
     page.goto("https://hm.test/index.html")
     data = dict(DATA, plan=plan or _plan(availability), map_provider="osm", party_members=members or [])
     page.evaluate("""async ([data, mode]) => {

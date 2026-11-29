@@ -37,6 +37,7 @@ PLAN_SCHEMA = vol.Schema({
     vol.Optional("return_at"): cv.datetime,
     vol.Optional("return_leave_at"): cv.datetime,
     vol.Optional("via"): vol.All(cv.ensure_list, [cv.string], vol.Length(max=2)),
+    vol.Optional("exclude"): vol.All(cv.ensure_list, [cv.string]),
     vol.Optional("stay_min"): vol.All(cv.ensure_list, [vol.All(vol.Coerce(int), vol.Range(min=0, max=1440))],
                                       vol.Length(max=2)),
 })
@@ -154,6 +155,7 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
             google_server_key(entry),
             return_leave_at=_berlin(p["return_leave_at"]) if p.get("return_leave_at") else None,
             via=[_place(hass, v) for v in p.get("via", [])], stay_min=p.get("stay_min"),
+            exclude=p.get("exclude"),
             stadtrad=[GbfsStation(**s) for s in d.stadtrad.data["stations"]] if d.stadtrad else None)
     except ValueError as err:  # place not found
         raise ServiceValidationError(str(err)) from err

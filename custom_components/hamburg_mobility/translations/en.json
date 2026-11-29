@@ -26,7 +26,7 @@
           "cambio_pin": "4-digit PIN that Cambio asks for to confirm or cancel a booking. Needed for cambio_book and cambio_cancel only.",
           "google_maps_api_key": "Browser key for the Maps JavaScript API; the Mobility panel then uses Google Maps instead of OpenStreetMap. Restrict it to your Home Assistant URL (HTTP referrer). Visible to logged-in Home Assistant users.",
           "google_server_api_key": "Server-side key for Places API (New), Routes API and Air Quality API. Restrict it by API, not by referrer. Never sent to the browser. Enables place search, traffic-aware car legs and the outdoor air quality sensor; see the README for request counts and cost.",
-          "party_members": "Who can travel, as Name=kind separated by commas, kind being adult, booster (child using the car's booster seat) or seat (child needing an own seat), e.g. Ada=adult, Ben=adult, Cleo=booster, Dov=seat. The panel shows one button per member."
+          "party_members": "Who can travel, as Name=kind separated by commas, kind being adult, booster (child using the car's booster seat) or seat (child needing an own seat), e.g. Ada=adult, Ben=adult@adult-small, Cleo=booster@child, Dov=seat@toddler. An optional @icon (adult-tall, adult-small, child or toddler) picks the figure on the member's button; the default follows the kind. The panel shows one button per member."
         }
       }
     },
@@ -37,6 +37,7 @@
       "invalid_pin": "The PIN must be exactly 4 digits.",
       "invalid_party_format": "Write each member as Name=kind, separated by commas.",
       "invalid_party_kind": "The kind must be adult, booster or seat.",
+      "invalid_party_icon": "The icon must be adult-tall, adult-small, child or toddler.",
       "duplicate_party_name": "Two members have the same name.",
       "empty_party_name": "A member has no name."
     }
@@ -67,7 +68,7 @@
           "cambio_pin": "4-digit PIN that Cambio asks for to confirm or cancel a booking. Needed for cambio_book and cambio_cancel only.",
           "google_maps_api_key": "Browser key for the Maps JavaScript API; the Mobility panel then uses Google Maps instead of OpenStreetMap. Restrict it to your Home Assistant URL (HTTP referrer). Visible to logged-in Home Assistant users.",
           "google_server_api_key": "Server-side key for Places API (New), Routes API and Air Quality API. Restrict it by API, not by referrer. Never sent to the browser. Enables place search, traffic-aware car legs and the outdoor air quality sensor; see the README for request counts and cost.",
-          "party_members": "Who can travel, as Name=kind separated by commas, kind being adult, booster (child using the car's booster seat) or seat (child needing an own seat), e.g. Ada=adult, Ben=adult, Cleo=booster, Dov=seat. The panel shows one button per member."
+          "party_members": "Who can travel, as Name=kind separated by commas, kind being adult, booster (child using the car's booster seat) or seat (child needing an own seat), e.g. Ada=adult, Ben=adult@adult-small, Cleo=booster@child, Dov=seat@toddler. An optional @icon (adult-tall, adult-small, child or toddler) picks the figure on the member's button; the default follows the kind. The panel shows one button per member."
         }
       }
     },
@@ -78,6 +79,7 @@
       "invalid_pin": "The PIN must be exactly 4 digits.",
       "invalid_party_format": "Write each member as Name=kind, separated by commas.",
       "invalid_party_kind": "The kind must be adult, booster or seat.",
+      "invalid_party_icon": "The icon must be adult-tall, adult-small, child or toddler.",
       "duplicate_party_name": "Two members have the same name.",
       "empty_party_name": "A member has no name."
     }

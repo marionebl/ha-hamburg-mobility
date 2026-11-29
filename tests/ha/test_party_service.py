@@ -42,8 +42,8 @@ async def test_plan_trip_party_builds_the_profile(hass, setup, call, hass_client
 
     client = await hass_client()
     body = await (await client.get("/api/hamburg_mobility/map")).json()
-    assert body["party_members"] == [{"name": "Ada", "kind": "adult"}, {"name": "Ben", "kind": "adult"},
-                                     {"name": "Cleo", "kind": "booster"}, {"name": "Dov", "kind": "seat"}]
+    assert body["party_members"] == [{"name": "Ada", "kind": "adult", "icon": "adult-tall"}, {"name": "Ben", "kind": "adult", "icon": "adult-tall"},
+                                     {"name": "Cleo", "kind": "booster", "icon": "child"}, {"name": "Dov", "kind": "seat", "icon": "toddler"}]
 
 
 async def test_plan_trip_party_errors(hass, setup, call):

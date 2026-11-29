@@ -17,7 +17,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import CONF_GOOGLE_MAPS_API_KEY, DOMAIN
 from .core import GoogleClient, GoogleError, TransitousClient, TransitousError
-from .data import entry_contact, google_server_key, home_location, party_members, settings
+from .data import entry_contact, google_server_key, home_location, party_roster, settings
 from .services import FEEDBACK_SCHEMA, add_feedback
 
 
@@ -43,7 +43,7 @@ class HamburgMobilityMapView(HomeAssistantView):
             if d.stadtrad:
                 body["stadtrad"] = d.stadtrad.data
                 body["errors"]["stadtrad"] = d.stadtrad.error
-            body["party_members"] = [{"name": n, "kind": k} for n, k in party_members(entries[0])]
+            body["party_members"] = party_roster(entries[0])
             body["plan"] = d.last_plan
             body["feedback"] = d.feedback.for_plan(d.last_plan) if d.last_plan else []
         return self.json(body)
@@ -109,3 +109,26 @@ class HamburgMobilitySuggestView(HomeAssistantView):
                 _SUGGEST_CACHE.pop(next(iter(_SUGGEST_CACHE)))
             _SUGGEST_CACHE[cache_key] = (time.monotonic(), items)
         return self.json(items)
+
+
+class HamburgMobilityPlaceView(HomeAssistantView):
+    """Name of a Google place id (a clicked base-map POI), through the cached Place Details call the planner reuses."""
+
+    url = "/api/hamburg_mobility/place"
+    name = "api:hamburg_mobility:place"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        hass = request.app[KEY_HASS]
+        place_id = request.query.get("id", "").strip()
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        key = google_server_key(entries[0]) if entries else None
+        if not key:
+            return self.json_message("No Google server key is set", 404)
+        try:
+            place = await GoogleClient(async_get_clientsession(hass), key).place_details(place_id)
+        except GoogleError as err:
+            return self.json_message(str(err), 400 if "Invalid" in str(err) else 502)
+        if place is None:
+            return self.json_message("Unknown place", 404)
+        return self.json({"label": place.name})

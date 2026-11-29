@@ -95,6 +95,7 @@ def _page(browser, plan, google=False, dark=False, size="desktop", data=None, us
     page.evaluate("""([data, google, dark, userName]) => {
       const opts = { dark, userName, postFeedback: async (b) => ({ ...b, verdict: b.verdict }),
         planTrip: async (d) => { window.sent = d; (window.sentAll ||= []).push(d); return { notes: [] }; },
+        placeLabel: async (id) => { (window.placeCalls ||= []).push(id); return { label: 'Museum ' + id }; },
         suggest: async (q, token) => { (window.suggestCalls ||= []).push([q, token]); return window.suggestions || []; } };
       if (google) opts.provider = "google";
       window.view = HmMap.mount(document.getElementById("app"), google ? window.google.maps : window.L, opts);

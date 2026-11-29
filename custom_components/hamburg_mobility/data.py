@@ -14,7 +14,7 @@ from .const import (
     CONF_PARTY_MEMBERS, CONF_STADTRAD_CLIENT_ID, CONF_STOPS,
 )
 from .coordinator import DeparturesCoordinator, SourceCoordinator
-from .core import CambioAccount, TransitousClient, parse_party_members
+from .core import CambioAccount, TransitousClient, parse_party, parse_party_members
 from .feedback import FeedbackStore
 from .saved_plans import SavedPlansStore
 
@@ -78,6 +78,14 @@ def party_members(entry: ConfigEntry) -> list[tuple[str, str]]:
     try:
         return parse_party_members(settings(entry).get(CONF_PARTY_MEMBERS))
     except ValueError:  # the flow validates; a hand-edited entry just has no party
+        return []
+
+
+def party_roster(entry: ConfigEntry) -> list[dict[str, str]]:
+    """The members with their panel icon, for the map endpoint."""
+    try:
+        return [{"name": n, "kind": k, "icon": i} for n, k, i in parse_party(settings(entry).get(CONF_PARTY_MEMBERS))]
+    except ValueError:
         return []
 
 

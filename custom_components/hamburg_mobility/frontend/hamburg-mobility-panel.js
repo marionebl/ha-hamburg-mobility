@@ -108,6 +108,7 @@ class HamburgMobilityPanel extends HTMLElement {
       editLegs: async (data) => { await this._hass.callService("hamburg_mobility", "edit_legs", data, undefined, false, true); await this._reload(); },
       resetLegs: async (data) => { await this._hass.callService("hamburg_mobility", "reset_legs", data, undefined, false, true); await this._reload(); },
       suggest: async (q, session) => this._hass.callApi("GET", `hamburg_mobility/suggest?q=${encodeURIComponent(q)}&session=${encodeURIComponent(session || "")}`),
+      placeLabel: (id) => this._hass.callApi("GET", `hamburg_mobility/place?id=${encodeURIComponent(id)}`),
       savePlan: (data) => this._svc("plan_save", data),
       listSaved: async () => ((await this._svc("plans_saved", {})).plans || []),
       openPlan: async (data) => { await this._svc("plan_open", data); await this._reload(); },

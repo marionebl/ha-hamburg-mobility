@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -138,8 +139,38 @@ def _has_transit(legs: list[Leg]) -> bool:
     return any(l.category in TRANSIT_CATEGORIES for l in legs)
 
 
-async def _transit(client, o, d, when, arrive_by, profile) -> list[Option]:
-    res = await client.plan(o, d, when, arrive_by)
+# Modes the user can switch off. Transitous reports AKN lines as REGIONAL_RAIL, so that mode stays
+# unless both "rapid" and "train" go; the leg filter drops what is left of the excluded kind.
+EXCLUDE_IDS = ("bike", "cargo_bike", "stadtrad", "rapid", "bus", "train", "ferry", "car_share")
+_EXCLUDE_MODES = {
+    "rapid": {"SUBWAY", "SUBURBAN"}, "bus": {"BUS"}, "ferry": {"FERRY"},
+    "train": {"REGIONAL_FAST_RAIL", "RAIL", "HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "TRAM"},
+}
+_EXCLUDE_CATEGORIES = {
+    "rapid": {"u_bahn", "s_bahn", "a_bahn"}, "bus": {"bus"}, "ferry": {"ferry"},
+    "train": {"regional_rail", "long_distance", "other_transit"}, "car_share": {"car"},
+}
+_ALL_TRANSIT_MODES = ("SUBWAY,SUBURBAN,BUS,TRAM,FERRY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,RAIL,"
+                      "HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL")
+
+
+def _transit_modes(exclude: frozenset, base: str | None) -> str | None:
+    """The Transitous transitModes left after the exclusions: None = server default, "" = nothing left."""
+    if not exclude & _EXCLUDE_MODES.keys():
+        return base
+    drop = set().union(*(_EXCLUDE_MODES[e] for e in exclude if e in _EXCLUDE_MODES))
+    if {"rapid", "train"} <= exclude:
+        drop.add("REGIONAL_RAIL")
+    return ",".join(m for m in (base or _ALL_TRANSIT_MODES).split(",") if m not in drop)
+
+
+def _excluded(opt: Option, exclude: frozenset) -> bool:
+    cats = set().union(*(_EXCLUDE_CATEGORIES.get(e, set()) for e in exclude))
+    return any(l.category in cats or (l.category == "bike" and l.bike_kind in exclude) for l in opt.legs)
+
+
+async def _transit(client, o, d, when, arrive_by, profile, modes=None) -> list[Option]:
+    res = await client.plan(o, d, when, arrive_by, transit_modes=modes)
     return [_make_option("transit", legs, profile) for legs in res.itineraries if _has_transit(legs)]
 
 
@@ -161,9 +192,9 @@ _BIKE_TRANSIT_MODES = ("SUBWAY,SUBURBAN,TRAM,FERRY,REGIONAL_RAIL,REGIONAL_FAST_R
                        "HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL")
 
 
-async def _bike_transit(client, o, d, when, arrive_by, profile) -> list[Option]:
+async def _bike_transit(client, o, d, when, arrive_by, profile, modes=_BIKE_TRANSIT_MODES) -> list[Option]:
     res = await client.plan(o, d, when, arrive_by, pre_modes="BIKE", post_modes="BIKE",
-                            max_prepost_s=_BIKE_MAX_PREPOST_S, transit_modes=_BIKE_TRANSIT_MODES)
+                            max_prepost_s=_BIKE_MAX_PREPOST_S, transit_modes=modes)
     out = []
     for legs in res.itineraries:
         if _has_transit(legs):
@@ -549,15 +580,19 @@ async def _car_in_hand(client: TransitousClient, google: GoogleClient | None, o:
 
 async def _plan_segment(session, client, google, contact, cambio, o: Place, d: Place, when: datetime,
                         arrive_by: bool, profile: Profile, return_at, stadtrad, first: bool,
-                        ) -> tuple[list[Option], list[str]]:
+                        exclude: frozenset = frozenset()) -> tuple[list[Option], list[str]]:
     """Every option of one origin-destination pair, before the top-four selection."""
     has_bike = profile.bike != "none"
-    tasks: dict[str, object] = {"transit": _transit(client, o, d, when, arrive_by, profile)}
+    tasks: dict[str, object] = {}
+    if (modes := _transit_modes(exclude, None)) != "":
+        tasks["transit"] = _transit(client, o, d, when, arrive_by, profile, modes)
     if has_bike:
         tasks["bike"] = _bike(client, o, d, when, arrive_by, profile)
-    if profile.bike in ("bike", "cargo_bike"):
-        tasks["bike_transit"] = _bike_transit(client, o, d, when, arrive_by, profile)
-    if first:
+    if profile.bike in ("bike", "cargo_bike") and (bt := _transit_modes(exclude, _BIKE_TRANSIT_MODES)) != "":
+        tasks["bike_transit"] = _bike_transit(client, o, d, when, arrive_by, profile, bt)
+    if "car_share" in exclude:
+        pass
+    elif first:
         if haversine_m(o.lat, o.lon, d.lat, d.lon) >= CAR_MIN_TRIP_M:
             tasks["car_share"] = _car_share(client, CambioClient(session, contact), cambio, o, d, when,
                                             arrive_by, profile, return_at, google, stadtrad)
@@ -592,6 +627,8 @@ async def _plan_segment(session, client, google, contact, cambio, o: Place, d: P
 
     seen: set = set()  # MOTIS returns the same trip more than once when pages overlap
     options = [x for x in options if (k := (x.strategy, x.summary, x.start)) not in seen and not seen.add(k)]
+    if exclude:  # safety net: the requests above already leave excluded modes out
+        options = [x for x in options if not _excluded(x, exclude)]
     return options, notes
 
 
@@ -650,10 +687,14 @@ async def plan_trip_result(
     google_key: str | None = None, max_options: int | None = MAX_OPTIONS,
     return_leave_at: datetime | None = None, stadtrad: list[GbfsStation] | None = None,
     via: list[str | Place | tuple[float, float]] | None = None, stay_min: list[int] | None = None,
+    exclude: list[str] | None = None,
 ) -> TripResult:
     """max_options=None returns every option, rule breakers ranked last (used by tests of the strategies).
     via: up to two stops (departure queries only), stay_min the minutes spent at each."""
     via, stay_min = via or [], list(stay_min or [])
+    if unknown := sorted(set(exclude or []) - set(EXCLUDE_IDS)):
+        raise ValueError(f"Unknown mode {', '.join(unknown)}; valid: {', '.join(EXCLUDE_IDS)}")
+    ex = frozenset(exclude or [])
     if len(via) > MAX_VIA:
         raise ValueError(f"At most {MAX_VIA} stops are supported")
     if len(stay_min) > len(via) or any(m < 0 for m in stay_min):
@@ -665,6 +706,10 @@ async def plan_trip_result(
     when = when.replace(tzinfo=BERLIN) if when.tzinfo is None else when
     if return_at is not None and return_at.tzinfo is None:
         return_at = return_at.replace(tzinfo=BERLIN)
+    if profile.bike in ex:  # "bike", "cargo_bike" or "stadtrad" is also the profile's bike kind
+        profile = dataclasses.replace(profile, bike="none", bikes_count=0)  # walk access, no bike strategies
+    if "stadtrad" in ex:
+        stadtrad = None
     client = TransitousClient(session, contact)
     google = GoogleClient(session, google_key) if google_key else None
     o, d, *stops = await asyncio.gather(_resolve(client, origin, google), _resolve(client, destination, google),
@@ -674,13 +719,13 @@ async def plan_trip_result(
 
     points = [o, *stops, d]
     options, notes = await _plan_segment(session, client, google, contact, cambio, points[0], points[1], when,
-                                         arrive_by, profile, return_at, stadtrad, True)
+                                         arrive_by, profile, return_at, stadtrad, True, ex)
     for n, stay in enumerate(stay_min, 1):
         if not options:
             break
         seg_from = min(x.end for x in options) + timedelta(minutes=stay)
         nxt, seg_notes = await _plan_segment(session, client, google, contact, cambio, points[n], points[n + 1],
-                                             seg_from, False, profile, None, stadtrad, False)
+                                             seg_from, False, profile, None, stadtrad, False, ex)
         notes += [f"stop {n}: {t}" for t in seg_notes]
         nxt.sort(key=lambda x: x.start)
         combined = []

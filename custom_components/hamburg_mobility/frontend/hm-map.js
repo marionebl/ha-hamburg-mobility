@@ -22,7 +22,6 @@
   ICONS.more = "M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z";
   const PENCIL = "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
   ICONS.pause = "M6 19h4V5H6v14zm8-14v14h4V5h-4z";
-  ICONS.swap = "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z";
   // Cargo bike (long-john): a box in front of a small wheel, a long frame to the rear wheel. Original drawing, not a brand mark.
   const CARGO = `<path d="M1 5.5h9.5v6.5H1z"/><path fill-rule="evenodd" d="M20 12.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zm0 1.6a2.9 2.9 0 1 1 0 5.8 2.9 2.9 0 0 1 0-5.8zM5 15.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/>`
     + `<path d="M8 19.2h12v-1.4H8zM13.2 18.6l2.6-7.6H19V9.6h-4.2l-3 8.4z"/>`;
@@ -126,34 +125,43 @@
   .hm .trip label { display: block; margin-bottom: 8px; font-size: 12px; opacity: .85; }
   .hm .trip input, .hm .trip select { box-sizing: border-box; width: 100%; min-height: 44px; margin-top: 2px; padding: 0 8px; font: inherit;
         font-size: 16px; color: inherit; background: var(--card-background-color, #fff); border: 1px solid rgba(128,128,128,.6); border-radius: 8px; }
-  .hm .trip .fld { display: block; margin-bottom: 4px; }
-  .hm .trip .lbl { display: block; font-size: 12px; opacity: .85; }
+  .hm .trip .fld { display: block; margin-bottom: 8px; min-width: 0; }
   .hm .trip .inp { position: relative; }
-  .hm .trip .inp input { padding-right: 44px; }
-  .hm .pin-btn { position: absolute; right: 2px; top: 2px; min-height: 40px; width: 40px; padding: 0; border: 0; background: transparent; color: inherit; }
-  .hm .pin-btn svg { width: 22px; height: 22px; fill: currentColor; }
+  .hm .trip .inp input { margin: 0; padding: 0 40px 0 12px; text-overflow: ellipsis; border: 1px solid var(--divider-color, rgba(128,128,128,.6)); }
+  .hm .trip .inp input:focus { outline: none; border-color: var(--c, #1e88e5); box-shadow: 0 0 0 1px var(--c, #1e88e5); }
+  .hm .trip .inp .mag { display: none; position: absolute; right: 12px; top: 13px; width: 20px; height: 20px; pointer-events: none; color: var(--secondary-text-color, #757575); }
+  .hm .trip .inp:focus-within .mag { display: block; }
+  .hm .route { display: flex; align-items: stretch; margin-bottom: 0; }
+  .hm .route .rcol { flex: 1; min-width: 0; }
+  .hm .rrow { display: grid; grid-template-columns: 28px minmax(0, 1fr); }
+  .hm .rail-cell { position: relative; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--secondary-text-color, #757575); }
+  .hm .rail-cell svg { width: 20px; height: 20px; }
+  .hm .rail-cell svg.rail-end { color: #d93025; }
+  .hm .rail-dots { position: absolute; left: 50%; top: -13px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 3px; }
+  .hm .rail-dots .d { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .7; }
+  .hm .swapcol { width: 36px; display: flex; align-items: center; justify-content: center; }
+  .hm .swap { min-height: 32px; min-width: 32px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: transparent; }
+  .hm .swap svg { width: 20px; height: 20px; }
   .hm .sugg { position: absolute; left: 0; right: 0; top: 100%; z-index: 1100; margin-top: 2px; overflow: hidden; border-radius: 8px;
               background: var(--card-background-color, #fff); color: var(--primary-text-color, inherit); border: 1px solid rgba(128,128,128,.6);
               box-shadow: 0 4px 14px rgba(0,0,0,.4); }
-  .hm .sugg[hidden], .hm .pick-banner[hidden], .hm .add-stop[hidden] { display: none; }
+  .hm .sugg[hidden], .hm .map-menu[hidden], .hm .add-stop[hidden] { display: none; }
   .hm .sugg-item { padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; min-height: 36px; justify-content: center; }
   .hm .sugg-item.on, .hm .sugg-item:hover { background: rgba(128,128,128,.25); }
   .hm .s-main { font-size: 14px; }
   .hm .s-sec { font-size: 12px; opacity: .7; }
-  .hm .swaprow { display: flex; justify-content: flex-end; height: 20px; margin: -2px 0 -2px; }
-  .hm .swap { min-height: 28px; height: 28px; min-width: 40px; padding: 0; border-radius: 14px; }
-  .hm .swap svg, .hm .stop-remove svg { width: 18px; height: 18px; fill: currentColor; }
-  .hm .stop-extra { display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 6px; }
+  .hm .stop-extra { display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; margin: -2px 0 6px 28px; }
   .hm .trip .stop-extra label { display: flex; align-items: center; gap: 4px; margin: 0; }
   .hm .trip .stop-extra input.stay { width: 64px; min-height: 32px; margin: 0; padding: 0 6px; }
-  .hm .stop-remove { min-height: 32px; min-width: 32px; padding: 0; font-size: 18px; line-height: 1; }
-  .hm .add-stop { border: 0; background: transparent; color: var(--c, #1e88e5); min-height: 32px; padding: 0; }
-  .hm .addrow { margin-bottom: 8px; }
-  .hm .map.picking, .hm .map.picking .leaflet-interactive, .hm .map.picking .leaflet-grab { cursor: crosshair !important; }
-  .hm .pick-banner { position: absolute; top: 10px; left: 56px; z-index: 1200; display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 12px;
-                     border-radius: 18px; background: var(--card-background-color, #fff); color: var(--primary-text-color, #202124);
-                     box-shadow: 0 2px 8px rgba(0,0,0,.4); font-size: 13px; }
-  .hm .pick-banner button { min-height: 32px; }
+  .hm .stop-remove { min-height: 32px; min-width: 32px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; }
+  .hm .stop-remove svg { width: 22px; height: 22px; }
+  .hm .add-stop { border: 0; background: transparent; color: var(--c, #1e88e5); min-height: 32px; padding: 0; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .hm .add-stop svg { width: 18px; height: 18px; }
+  .hm .addrow { margin: 0 0 8px 28px; }
+  .hm .map-menu { position: absolute; z-index: 1300; min-width: 170px; padding: 4px 0; border-radius: 8px; overflow: hidden;
+                  background: var(--card-background-color, #fff); color: var(--primary-text-color, #202124); box-shadow: 0 2px 10px rgba(0,0,0,.45); }
+  .hm .map-menu button { display: block; width: 100%; min-height: 40px; border: 0; border-radius: 0; text-align: left; padding: 0 14px; background: transparent; color: inherit; }
+  .hm .map-menu button:hover { background: rgba(128,128,128,.25); }
   .hm .spinner { width: 14px; height: 14px; margin-left: 8px; border: 2px solid rgba(128,128,128,.5); border-top-color: var(--c, #1e88e5); border-radius: 50%; animation: hmspin .8s linear infinite; }
   .hm .spinner[hidden] { display: none; }
   .hm .list-head h2 { flex: 1; }
@@ -187,11 +195,20 @@
   .hm .modepick svg { width: 18px; height: 18px; fill: currentColor; }
   .hm .party { margin-bottom: 8px; }
   .hm .party .members { display: flex; gap: 6px; margin-top: 2px; }
-  .hm .member { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  .hm .member, .hm .family { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
                 padding: 4px 2px; font-size: 12px; }
-  .hm .member svg { width: 24px; height: 24px; fill: currentColor; }
-  .hm .member .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hm .member.on { background: var(--c, #1e88e5); border-color: var(--c, #1e88e5); color: #fff; }
+  .hm .member svg, .hm .family svg { width: 24px; height: 24px; fill: currentColor; }
+  .hm .member .nm, .hm .family .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hm .member:not(.on), .hm .family:not(.on) { opacity: .45; }
+  .hm .member.on, .hm .family.on { border-color: var(--c, #1e88e5); box-shadow: inset 0 0 0 1px var(--c, #1e88e5); }
+  .hm .member svg.figure { width: 36px; height: 36px; }
+  .hm .family svg { width: 36px; height: 36px; }
+  .hm .member.on svg.figure { color: var(--c, #1e88e5); }
+  .hm .modes-box { display: flex; gap: 6px; margin: 6px 0 8px; }
+  .hm .mode-box { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; font-size: 11px; }
+  .hm .mode-box svg { width: 22px; height: 22px; fill: currentColor; }
+  .hm .mode-box:not(.on) { opacity: .45; }
+  .hm .mode-box.on { border-color: var(--c, #1e88e5); box-shadow: inset 0 0 0 1px var(--c, #1e88e5); }
   .hm .party-hint { color: #c62828; font-size: 12px; margin-bottom: 6px; }
   .hm .trip-err { color: #c62828; font-size: 13px; margin-top: 6px; }
   .hm .trip-notes { font-size: 12px; opacity: .75; margin-top: 6px; }
@@ -382,8 +399,6 @@
     const trips = L.featureGroup().addTo(map);
     const picks = L.layerGroup().addTo(map); // start and destination chosen on the map
     const pins = {};
-    let pickFn = null;
-    map.on("click", (e) => { if (pickFn) pickFn(e.latlng.lat, e.latlng.lng); });
     // The panel container may get its size after mount.
     setTimeout(() => map.invalidateSize(), 0);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
@@ -392,8 +407,9 @@
     return {
       map,
       clear() { trips.clearLayers(); },
-      // While picking, a click on the map, a route or an endpoint marker sets the point (fn); otherwise map clicks do nothing.
-      setPick(fn) { pickFn = fn; },
+      // Right-click (and the long-press the panel detects) offers directions from or to a point.
+      onContext(fn) { map.on("contextmenu", (e) => fn(e.latlng.lat, e.latlng.lng, e.originalEvent.clientX, e.originalEvent.clientY)); },
+      at(x, y) { const r = mapEl.getBoundingClientRect(); const p = map.containerPointToLatLng([x - r.left, y - r.top]); return [p.lat, p.lng]; },
       setPin(kind, lat, lon) {
         if (pins[kind]) picks.removeLayer(pins[kind]);
         pins[kind] = L.marker([lat, lon], { interactive: false, hmPin: kind,
@@ -401,7 +417,7 @@
       },
       clearPin(kind) { if (pins[kind]) { picks.removeLayer(pins[kind]); delete pins[kind]; } },
       pin(lat, lon, title, text) {
-        L.marker([lat, lon], { title }).bindPopup(text).on("click", (e) => { if (pickFn) { map.closePopup(); pickFn(e.latlng.lat, e.latlng.lng); } }).addTo(trips);
+        L.marker([lat, lon], { title }).bindPopup(text).addTo(trips);
       },
       // Starts a new option; its lines are added with line() and styled together.
       option() {
@@ -413,7 +429,7 @@
         const l = L.polyline(pts, { color: GREY, weight: 4, opacity: 0.9, lineCap: "round", lineJoin: "round", dashArray: dotted ? "1 9" : null,
           bubblingMouseEvents: false }); // a click on a route selects it, it is not a click on the map
         l.hmColor = color; l.hmDotted = dotted;
-        l.bindTooltip(tip).on("click", (e) => (pickFn ? pickFn(e.latlng.lat, e.latlng.lng) : pick(opt)));
+        l.bindTooltip(tip).on("click", () => pick(opt));
         l.addTo(groups[opt]);
       },
       // Transfer markers (white dot, mode-change bubble, label) are only drawn while their option is selected.
@@ -456,12 +472,17 @@
     const optionLines = [];
     const specs = [], live = []; // transfer marker specs and the markers on the map, per option
     const ll = (lat, lon) => ({ lat, lng: lon });
-    let pickFn = null;
-    map.addListener("click", (e) => { if (pickFn) pickFn(e.latLng.lat(), e.latLng.lng()); });
-    const pickAt = (e) => { if (pickFn && e && e.latLng) { pickFn(e.latLng.lat(), e.latLng.lng()); return true; } return false; };
+    // A click on a base-map place (the event carries placeId): no Google info window, the panel takes the place.
+    let poiFn = null;
+    map.addListener("click", (e) => {
+      if (!e || !e.placeId) return;
+      if (e.stop) e.stop();
+      if (poiFn) poiFn(e.placeId);
+    });
+    const overlay = gm.OverlayView ? new gm.OverlayView() : null; // gives the pixel to coordinate projection for a long-press
+    if (overlay) { overlay.onAdd = () => {}; overlay.draw = () => {}; overlay.onRemove = () => {}; overlay.setMap(map); }
     // Strings become text nodes: InfoWindow would parse a string as HTML.
     const popup = (overlay, content, atClick) => overlay.addListener("click", (e) => {
-      if (pickAt(e)) return;
       info.setContent(typeof content === "string" ? document.createTextNode(content) : content);
       if (atClick) { info.setPosition(e.latLng); info.open({ map }); } else info.open({ map, anchor: overlay });
     });
@@ -487,7 +508,15 @@
         for (const o of items) o.setMap(null);
         items.length = 0;
       },
-      setPick(fn) { pickFn = fn; if (map.setOptions) map.setOptions({ draggableCursor: fn ? "crosshair" : null }); },
+      onPoi(fn) { poiFn = fn; },
+      onContext(fn) { map.addListener("rightclick", (e) => { const d = e.domEvent || {}; fn(e.latLng.lat(), e.latLng.lng(), d.clientX, d.clientY); }); },
+      at(x, y) {
+        const proj = overlay && overlay.getProjection && overlay.getProjection();
+        if (!proj) return null;
+        const r = mapEl.getBoundingClientRect();
+        const p = proj.fromContainerPixelToLatLng(new gm.Point(x - r.left, y - r.top));
+        return p ? [p.lat(), p.lng()] : null;
+      },
       setPin(kind, lat, lon) {
         if (pins[kind]) pins[kind].setMap(null);
         pins[kind] = new gm.Marker({ position: ll(lat, lon), hmPin: kind,
@@ -505,7 +534,6 @@
         l.hmDotted = dotted; l.hmColor = color; l.hmOn = false;
         // A grey route selects its option; the selected one shows its description.
         l.addListener("click", (e) => {
-          if (pickAt(e)) return;
           if (!l.hmOn) { pick(opt); return; }
           info.setContent(document.createTextNode(tip)); info.setPosition(e.latLng); info.open({ map });
         });
@@ -546,13 +574,26 @@
     try { return JSON.parse(localStorage.getItem(FORM_KEY)) || {}; } catch (e) { return {}; } // storage may be blocked
   }
 
+  // Own simple drawings: rail markers of the route block, magnifier, swap arrows.
+  const MAG = '<circle cx="10.5" cy="10.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+  const SWAP = '<path d="M8 19V6M4.5 9.5L8 6l3.5 3.5M16 5v13M12.5 14.5L16 18l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
+  const CIRCLE_X = '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+  const CIRCLE_PLUS = '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5v9M7.5 12h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+  const RAIL = {
+    start: '<circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2.4"/>',
+    stop: '<circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2.4"/>',
+    end: '<path d="M12 3a6 6 0 0 0-6 6c0 4.5 6 11 6 11s6-6.5 6-11a6 6 0 0 0-6-6z" fill="currentColor"/><circle cx="12" cy="9" r="2.2" fill="#fff"/>',
+  };
+  function strokeIcon(markup, cls) { const svg = svgFrom(markup); svg.setAttribute("class", cls); return svg; }
+  const GROUP = '<circle cx="6" cy="8" r="2.4"/><circle cx="12" cy="6" r="2.8"/><circle cx="18" cy="8" r="2.4"/>'
+    + '<rect x="3.4" y="11.5" width="5.2" height="8" rx="2.4"/><rect x="9.2" y="10" width="5.6" height="10" rx="2.6"/><rect x="15.4" y="11.5" width="5.2" height="8" rx="2.4"/>';
   const setAttrs = (el, attrs) => { for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
   const newToken = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random()}`.replace(/\D/g, ""));
   const SUGGEST_MIN = 3, SUGGEST_DELAY_MS = 300, MAX_STOPS = 2;
 
   // Trip form: persistent (the option list is redrawn, the form is not). planTrip(service_data) returns the service response.
-  // map: {setPin, clearPin}; suggest(q, token) returns [{label, secondary, value}]; startPick(kind) enters pick mode on the map.
-  function tripForm(planTrip, map, suggest, startPick) {
+  // map: {setPin, clearPin}; suggest(q, token) returns [{label, secondary, value}].
+  function tripForm(planTrip, map, suggest) {
     const saved = loadSaved();
     const fields = saved.fields || {};
     const legacy = (v) => (typeof v === "string" ? { t: v, v: null } : null);
@@ -564,7 +605,6 @@
       const f = { kind, what, coords: null, pinned: false, token: null, seq: 0, items: [], active: -1, timer: null };
       const input = f.input = setAttrs(h("input", { type: "text", autocomplete: "off", ...attrs }),
         { role: "combobox", "aria-autocomplete": "list", "aria-label": label });
-      const pin = setAttrs(h("button", { type: "button", class: "pin-btn", title: "Choose on map" }, svgIcon(PIN)), { "aria-label": "Choose on map" });
       const box = setAttrs(h("div", { class: "sugg", hidden: true }), { role: "listbox" });
       const close = () => { box.hidden = true; box.replaceChildren(); f.items = []; f.active = -1; };
       const paint = () => box.replaceChildren(...f.items.map((it, i) => {
@@ -606,32 +646,37 @@
         } else if (e.key === "Enter" && f.active >= 0) { e.preventDefault(); choose(f.active); }
       });
       input.addEventListener("blur", close);
-      pin.addEventListener("click", () => { close(); startPick(f.kind); });
-      f.el = h("div", { class: "fld" }, h("span", { class: "lbl" }, label), h("div", { class: "inp" }, input, pin, box));
+      f.el = h("div", { class: "fld" }, h("div", { class: "inp" }, input, strokeIcon(MAG, "mag"), box)); // the magnifier shows while focused
       return f;
     }
     const from = makeField("start", "From", "start", { name: "origin", placeholder: "Home" });
-    const to = makeField("end", "To", "destination", { name: "destination", required: true });
+    const to = makeField("end", "To", "destination", { name: "destination", required: true, placeholder: "Destination" });
     restore(from, fields.origin || legacy(saved.origin)); restore(to, fields.destination || legacy(saved.destination));
     const val = (f) => f.coords || f.input.value.trim();
     from.committed = from.input.value; to.committed = to.input.value;
 
+    // A row of the route block: the rail marker (hollow circle, grey dot, red pin) with three dots to the row above, then the field.
+    function railRow(kind, el, dots) {
+      const cell = h("div", { class: "rail-cell" }, strokeIcon(RAIL[kind], `rail rail-${kind}`),
+        dots ? h("span", { class: "rail-dots" }, h("span", { class: "d" }), h("span", { class: "d" }), h("span", { class: "d" })) : null);
+      return h("div", { class: "rrow" }, cell, el);
+    }
     // Up to two stops between From and To, each with the same typeahead, pin button and a stay time.
     const stops = [];
     const stopsBox = h("div", { class: "stops" });
-    const addStop = h("button", { type: "button", class: "add-stop", textContent: "+ Add stop" });
+    const addStop = h("button", { type: "button", class: "add-stop" }, strokeIcon(CIRCLE_PLUS, "plus-icon"), "Add stop");
     function paintStops() {
       stopsBox.replaceChildren(...stops.map((st) => st.el));
       addStop.hidden = stops.length >= MAX_STOPS;
     }
     function newStop(r) {
       if (stops.length >= MAX_STOPS) return null;
-      const f = makeField(`via${++stopSeq}`, "Stop", "stop", { name: "stop" });
+      const f = makeField(`via${++stopSeq}`, "Stop", "stop", { name: "stop", placeholder: "Stop" });
       f.committed = "";
       const stay = setAttrs(h("input", { type: "number", class: "stay", min: 0, max: 1440, value: String((r && r.stay) || 0) }), { "aria-label": "Stay in minutes", title: "Stay in minutes" });
       stay.addEventListener("input", () => save());
-      const rm = setAttrs(h("button", { type: "button", class: "stop-remove", title: "Remove stop", textContent: "×" }), { "aria-label": "Remove stop" });
-      const st = { f, stay, el: h("div", { class: "stop-row" }, f.el, h("div", { class: "stop-extra" }, h("label", {}, "Stay ", stay, " min"), rm)) };
+      const rm = setAttrs(h("button", { type: "button", class: "stop-remove", title: "Remove stop" }, strokeIcon(CIRCLE_X, "x-icon")), { "aria-label": "Remove stop" });
+      const st = { f, stay, el: h("div", { class: "stop-row" }, railRow("stop", f.el, true), h("div", { class: "stop-extra" }, h("label", {}, "Stay ", stay, " min"), rm)) };
       rm.addEventListener("click", () => { map.clearPin(f.kind); stops.splice(stops.indexOf(st), 1); paintStops(); save(); });
       restore(f, r); f.committed = f.input.value;
       stops.push(st);
@@ -649,7 +694,7 @@
       map.clearPin(f.kind);
       if (f.pinned && f.coords) { const [la, lo] = f.coords.split(",").map(Number); map.setPin(f.kind, la, lo); }
     }
-    const swap = setAttrs(h("button", { type: "button", class: "swap", title: "Swap start and destination" }, svgIcon(ICONS.swap)), { "aria-label": "Swap start and destination" });
+    const swap = setAttrs(h("button", { type: "button", class: "swap", title: "Swap start and destination" }, strokeIcon(SWAP, "swap-icon")), { "aria-label": "Swap start and destination" });
     swap.addEventListener("click", () => {
       const sa = snap(from), sb = snap(to);
       const ss = stops.map((st) => snap(st.f, st.stay.value));
@@ -664,10 +709,49 @@
     const profile = h("select", { name: "profile" }, PROFILES.map(([id, label]) => h("option", { value: id, textContent: label })));
     profile.value = PROFILES.some(([id]) => id === saved.profile) ? saved.profile : "alone";
     const partyBox = h("div", { class: "party" });
+    // Modes of transport that may be used; all on by default, at least one stays on. Off ones are sent as `exclude`.
+    const path = (d) => `<path d="${d}"/>`;
+    const MODES = [["bike", "Bike", path(ICONS.bike)], ["cargo_bike", "Cargo bike", CARGO], ["stadtrad", "StadtRAD", glyph({ category: "bike", bike_kind: "stadtrad" })],
+      ["rapid", "U/S-Bahn", path(ICONS.subway)], ["bus", "Bus", path(ICONS.bus)], ["train", "Train", path(ICONS.train)], ["ferry", "Ferry", path(ICONS.ferry)],
+      ["car_share", "Cambio", path(ICONS.car)]];
+    const modesOff = new Set((Array.isArray(saved.modes_off) ? saved.modes_off : []).filter((id) => MODES.some(([m]) => m === id)));
+    if (modesOff.size >= MODES.length) modesOff.clear();
+    const modesBox = h("div", { class: "modes-box" }, MODES.map(([id, label, markup]) => {
+      const b = setAttrs(h("button", { type: "button", class: "mode-box", title: label }, svgFrom(markup),
+        h("span", { class: "nm" }, label)), { "aria-pressed": "true" });
+      b.dataset.mode = id;
+      const paint = () => { b.classList.toggle("on", !modesOff.has(id)); b.setAttribute("aria-pressed", String(!modesOff.has(id))); };
+      b.addEventListener("click", () => {
+        if (modesOff.has(id)) modesOff.delete(id);
+        else if (modesOff.size < MODES.length - 1) modesOff.add(id); // the last active box cannot be switched off
+        else return;
+        modesBox.querySelectorAll(".mode-box").forEach((x) => x.dispatchEvent(new CustomEvent("paint")));
+        save();
+      });
+      b.addEventListener("paint", paint);
+      paint();
+      return b;
+    }));
     const hint = h("div", { class: "party-hint", hidden: true }, "Select at least one adult");
     let members = [];
     const chosen = new Set(Array.isArray(saved.party) ? saved.party : []);
     const returnAt = h("input", { type: "datetime-local", name: "return_leave_at", value: saved.return_leave_at || "" });
+    // The return trip keeps its distance from the trip time and never ends up before it (else trip time + 2 h, to the quarter hour).
+    // Set from code, so the form's own listener still sees one change and plans once.
+    let lastWhen = when.value;
+    const fixReturn = () => {
+      if (!returnAt.value || !when.value || new Date(returnAt.value) > new Date(when.value)) return;
+      const d = new Date(new Date(when.value).getTime() + 2 * 3600000);
+      d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+      returnAt.value = localInput(d);
+    };
+    when.addEventListener("input", () => {
+      if (!when.value) return;
+      if (returnAt.value && lastWhen) returnAt.value = localInput(new Date(new Date(returnAt.value).getTime() + (new Date(when.value) - new Date(lastWhen))));
+      lastWhen = when.value;
+      fixReturn();
+    });
+    returnAt.addEventListener("change", fixReturn);
     let arriveBy = !!saved.arrive_by;
     const depart = h("button", { type: "button", textContent: "Depart" });
     const arrive = h("button", { type: "button", textContent: "Arrive by" });
@@ -683,6 +767,23 @@
       hint.hidden = !noAdult();
     }
 
+    // A standing figure per member, all on one baseline so the heights read as a group: tall adult, smaller adult, school child, toddler.
+    const FIGURE = { "adult-tall": [21, 0.11, 0.36], "adult-small": [18.5, 0.11, 0.36], child: [13, 0.16, 0.42], toddler: [9.5, 0.24, 0.5] };
+    const DEFAULT_FIGURE = { adult: "adult-tall", booster: "child", seat: "toddler" };
+    function figure(m) {
+      const name = FIGURE[m.icon] ? m.icon : DEFAULT_FIGURE[m.kind] || "adult-tall";
+      const [H, headFrac, wFrac] = FIGURE[name];
+      const base = 22, top = base - H, r = H * headFrac, w = H * wFrac, legH = H * 0.34, neck = top + 2 * r + H * 0.03;
+      const legW = w * 0.38, f = (n) => n.toFixed(2);
+      const svg = svgFrom(`<circle cx="12" cy="${f(top + r)}" r="${f(r)}"/>`
+        + `<rect x="${f(12 - w / 2)}" y="${f(neck)}" width="${f(w)}" height="${f(base - legH - neck)}" rx="${f(w * 0.35)}"/>`
+        + `<rect x="${f(12 - w / 2 + w * 0.05)}" y="${f(base - legH)}" width="${f(legW)}" height="${f(legH)}" rx="0.6"/>`
+        + `<rect x="${f(12 + w / 2 - w * 0.05 - legW)}" y="${f(base - legH)}" width="${f(legW)}" height="${f(legH)}" rx="0.6"/>`
+        + `<path d="M${f(12 - w / 2 - w * 0.12)} ${f(neck + H * 0.04)}v${f(H * 0.3)}M${f(12 + w / 2 + w * 0.12)} ${f(neck + H * 0.04)}v${f(H * 0.3)}" stroke="currentColor" stroke-width="${f(w * 0.2)}" stroke-linecap="round" fill="none"/>`);
+      svg.dataset.figure = name;
+      svg.setAttribute("class", "figure");
+      return svg;
+    }
     // One toggle per member (or the profile select without members). Defaults to the signed-in user, else the first adult.
     function setMembers(list, userName) {
       if (JSON.stringify(list) === JSON.stringify(members) && partyBox.firstChild) return;
@@ -694,20 +795,29 @@
       }
       const names = members.map((m) => m.name);
       for (const n of [...chosen]) if (!names.includes(n)) chosen.delete(n);
-      if (!chosen.size) {
-        const first = (userName || "").trim().split(/\s+/)[0].toLowerCase();
-        const me = members.find((m) => m.name.toLowerCase() === first) || members.find((m) => m.kind === "adult") || members[0];
-        chosen.add(me.name);
-      }
+      const first = (userName || "").trim().split(/\s+/)[0].toLowerCase();
+      const me = members.find((m) => m.name.toLowerCase() === first) || members.find((m) => m.kind === "adult") || members[0];
+      if (!chosen.size) chosen.add(me.name);
+      const paints = [];
+      const paintAll = () => paints.forEach((f) => f());
       const buttons = members.map((m) => {
         const b = h("button", { type: "button", class: "member", "aria-pressed": "false" },
-          svgIcon(ICONS[m.kind === "adult" ? "person" : "child"]), h("span", { class: "nm" }, m.name));
-        const paint = () => { b.classList.toggle("on", chosen.has(m.name)); b.setAttribute("aria-pressed", String(chosen.has(m.name))); };
-        b.addEventListener("click", () => { if (chosen.has(m.name)) chosen.delete(m.name); else chosen.add(m.name); paint(); syncGo(); save(); });
-        paint();
+          figure(m), h("span", { class: "nm" }, m.name));
+        paints.push(() => { b.classList.toggle("on", chosen.has(m.name)); b.setAttribute("aria-pressed", String(chosen.has(m.name))); });
+        b.addEventListener("click", () => { if (chosen.has(m.name)) chosen.delete(m.name); else chosen.add(m.name); paintAll(); syncGo(); save(); });
         return b;
       });
-      partyBox.replaceChildren(h("div", {}, "Travel party"), h("div", { class: "members" }, buttons));
+      // "Family": everyone in one tap; tapped again (all selected) it goes back to the signed-in user.
+      const fam = h("button", { type: "button", class: "family", "aria-pressed": "false", title: "Everyone" }, svgFrom(GROUP), h("span", { class: "nm" }, "Family"));
+      paints.push(() => { const all = members.every((m) => chosen.has(m.name)); fam.classList.toggle("on", all); fam.setAttribute("aria-pressed", String(all)); });
+      fam.addEventListener("click", () => {
+        const all = members.every((m) => chosen.has(m.name));
+        chosen.clear();
+        if (all) chosen.add(me.name); else names.forEach((n) => chosen.add(n));
+        paintAll(); syncGo(); save();
+      });
+      paintAll();
+      partyBox.replaceChildren(h("div", {}, "Travel party"), h("div", { class: "members" }, fam, buttons));
       partyBox.firstChild.style.cssText = "font-size:12px;opacity:.85";
       syncGo();
       save();
@@ -721,7 +831,7 @@
       try {
         localStorage.setItem(FORM_KEY, JSON.stringify({ fields: { origin: one(from), destination: one(to),
           stops: stops.map((st) => ({ ...one(st.f), stay: Number(st.stay.value) || 0 })) }, when: when.value,
-          arrive_by: arriveBy, profile: profile.value, party: [...chosen], return_leave_at: returnAt.value }));
+          arrive_by: arriveBy, profile: profile.value, party: [...chosen], return_leave_at: returnAt.value, modes_off: [...modesOff] }));
       } catch (e) { /* storage may be blocked */ }
     }
     // Once a plan is shown, any change to the query plans again after a pause; a newer request supersedes an older one.
@@ -734,9 +844,12 @@
     }
 
     const form = h("form", { class: "trip" },
-      from.el, h("div", { class: "swaprow" }, swap), stopsBox, to.el, h("div", { class: "addrow" }, addStop),
+      h("div", { class: "route" },
+        h("div", { class: "rcol" }, railRow("start", from.el, false), stopsBox, railRow("end", to.el, true)),
+        h("div", { class: "swapcol" }, swap)),
+      h("div", { class: "addrow" }, addStop),
       h("div", { class: "seg" }, depart, arrive),
-      lab("Date and time", when), partyBox, hint,
+      lab("Date and time", when), partyBox, hint, modesBox,
       lab("Return trip: leave at", returnAt), go, err, notes);
     // Place fields do not replan while typing (a half-typed place costs geocoding calls): only a chosen suggestion, a picked map
     // point, swap, or a committed (Enter or blur) text that changed since the last plan does.
@@ -754,6 +867,7 @@
       const via = stops.filter((st) => val(st.f));
       if (via.length) { data.via = via.map((st) => val(st.f)); data.stay_min = via.map((st) => Number(st.stay.value) || 0); }
       if (returnAt.value) data.return_leave_at = serviceTime(returnAt.value);
+      if (modesOff.size) data.exclude = MODES.map(([id]) => id).filter((id) => modesOff.has(id));
       return data;
     }
     async function run(auto) {
@@ -793,7 +907,18 @@
         save();
         return true;
       },
-      whatIs(kind) { return ([from, to, ...stops.map((st) => st.f)].find((x) => x.kind === kind) || {}).what || "point"; },
+      // A clicked map place fills the first empty field (To, a stop, From), else replaces To, and plans at once.
+      fillPlace(id, label) {
+        const empty = (f) => !val(f);
+        const target = empty(to) ? to : (stops.find((st) => empty(st.f)) || {}).f || (empty(from) ? from : to);
+        target.close(); target.input.value = label; target.committed = label; target.coords = `place:${id}`; target.pinned = false;
+        map.clearPin(target.kind);
+        if (hasPlan) { save(); return; }
+        store();
+        if (val(to)) { clearTimeout(replanTimer); run(false); }
+      },
+      canAddStop: () => stops.length < MAX_STOPS,
+      addStop() { const st = newStop(); paintStops(); return st ? st.f.kind : null; },
       onReplan(fn) { onReplan = fn; },
       show(plan) {
         hasPlan = !!plan;
@@ -809,18 +934,16 @@
     host.append(h("style", {}, CSS));
     const mapEl = h("div", { class: "map" });
     const side = h("div", { class: "side" });
-    let startPick = () => {};
     const trip = opts.planTrip ? tripForm(opts.planTrip, { setPin: (k, a, o) => view.setPin(k, a, o), clearPin: (k) => view.clearPin(k) },
-      opts.suggest, (kind) => startPick(kind)) : null;
+      opts.suggest) : null;
     if (trip) trip.setMembers([], null); // the select until map data says otherwise
     const list = h("div", {});
     const savedBox = opts.listSaved ? h("details", { class: "saved" }, h("summary", {}, "Saved")) : null;
     const savedList = h("div", {});
     if (savedBox) savedBox.append(savedList);
     side.append(...(trip ? [trip.el] : []), ...(savedBox ? [savedBox] : []), list);
-    const banner = h("div", { class: "pick-banner", hidden: true }, h("span", { class: "pb-text" }),
-      h("button", { type: "button", class: "pick-cancel", textContent: "Cancel" }));
-    host.append(h("div", { class: opts.dark ? "hm dark" : "hm" }, mapEl, banner, side));
+    const menu = h("div", { class: "map-menu", hidden: true });
+    host.append(h("div", { class: opts.dark ? "hm dark" : "hm" }, mapEl, menu, side));
 
     // Width the floating panel covers; 0 when it is stacked below the map on narrow screens.
     const rightPad = () => (getComputedStyle(side).position === "absolute" ? side.offsetWidth + 12 : 0);
@@ -845,24 +968,49 @@
       drawPlan(currentPlan);
       (currentPlan.options || []).forEach((_, j) => view.style(j, j === selected));
     }
-    // Start, destination or a stop chosen on the map: only after its pin button was pressed (Esc or Cancel leaves).
-    let picking = null;
-    function endPick() {
-      picking = null; banner.hidden = true; mapEl.classList.remove("picking"); view.setPick(null);
+    // Right-click (desktop) or a 500 ms long-press (touch) on the map: directions from or to that point, or a stop.
+    // Choosing fills the field like a typed place and counts as a commit for the auto re-plan.
+    const closeMenu = () => { menu.hidden = true; };
+    function openMenu(lat, lon, cx, cy) {
+      const root = menu.parentNode.getBoundingClientRect(), m = mapEl.getBoundingClientRect();
+      if (cx == null || cy == null) { cx = m.left + m.width / 2; cy = m.top + m.height / 2; }
+      const use = (kind) => {
+        closeMenu();
+        const k = kind === "stop" ? trip.addStop() : kind;
+        if (k && trip.setPoint(k, lat, lon)) view.setPin(k, lat, lon);
+      };
+      const item = (cls, text, kind) => h("button", { type: "button", class: cls, textContent: text, onclick: () => use(kind) });
+      menu.replaceChildren(item("menu-from", "Directions from here", "start"), item("menu-to", "Directions to here", "end"),
+        trip.canAddStop() ? item("menu-stop", "Add as stop", "stop") : null);
+      menu.hidden = false;
+      menu.style.left = `${Math.max(0, Math.min(cx - root.left, root.width - 190))}px`;
+      menu.style.top = `${Math.max(0, Math.min(cy - root.top, root.height - 140))}px`;
+    }
+    if (trip && view.onPoi) {
+      view.onPoi(async (id) => {
+        let label = "Place";
+        try { label = ((opts.placeLabel && (await opts.placeLabel(id))) || {}).label || label; } catch (e) { /* the id still works */ }
+        trip.fillPlace(id, label);
+      });
     }
     if (trip) {
-      startPick = (kind) => {
-        picking = kind;
-        banner.firstChild.textContent = `Click the map to set the ${trip.whatIs(kind)}`;
-        banner.hidden = false; mapEl.classList.add("picking");
-        view.setPick((lat, lon) => {
-          const k = picking;
-          endPick();
-          if (trip.setPoint(k, lat, lon)) view.setPin(k, lat, lon);
-        });
-      };
-      banner.querySelector("button").addEventListener("click", endPick);
-      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && picking) endPick(); });
+      view.onContext(openMenu);
+      let press = null;
+      const cancel = () => { if (press) { clearTimeout(press.t); press = null; } };
+      mapEl.addEventListener("pointerdown", (e) => {
+        if (e.pointerType !== "touch") return;
+        cancel();
+        press = { x: e.clientX, y: e.clientY, t: setTimeout(() => {
+          const p = view.at(press.x, press.y);
+          const { x, y } = press;
+          press = null;
+          if (p) openMenu(p[0], p[1], x, y);
+        }, 500) };
+      });
+      mapEl.addEventListener("pointermove", (e) => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancel(); });
+      for (const ev of ["pointerup", "pointercancel"]) mapEl.addEventListener(ev, cancel);
+      document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.composedPath()[0])) closeMenu(); });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
     }
 
     // Clicking the selected card again folds it; any other click selects and unfolds.
