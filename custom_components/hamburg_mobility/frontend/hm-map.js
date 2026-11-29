@@ -177,6 +177,10 @@
   .hm .stop-remove svg { width: 22px; height: 22px; }
   .hm .add-stop, .hm .add-return { border: 0; background: transparent; color: var(--c, #1e88e5); min-height: 32px; padding: 0; font-size: 13px; display: flex; align-items: center; gap: 6px; }
   .hm .add-stop svg, .hm .add-return svg { width: 18px; height: 18px; }
+  .hm .addrow { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; }
+  .hm .person-chip { border: 0; background: transparent; color: var(--c, #1e88e5); min-height: 32px; padding: 0; font-size: 13px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .hm .person-chip svg { width: 18px; height: 18px; }
+  .hm .person-chip .where { color: #70757a; }
   .hm .addrow { margin: 0 0 8px 28px; }
   .hm .trip.dnd .addrow { margin-left: 48px; }
   .hm .zone-dot { width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
@@ -687,6 +691,11 @@
     stop: '<circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2.4"/>',
     end: '<path d="M12 3a6 6 0 0 0-6 6c0 4.5 6 11 6 11s6-6.5 6-11a6 6 0 0 0-6-6z" fill="currentColor"/><circle cx="12" cy="9" r="2.2" fill="#fff"/>',
   };
+  const PERSON = '<circle cx="12" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c.8-3.6 3.6-5.4 7-5.4s6.2 1.8 7 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+  function haversineKm([a, b], [c, d]) {
+    const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+    return 12742 * Math.asin(Math.sqrt(x));
+  }
   function zoneIcon(name) {
     const ic = document.createElement("ha-icon");
     ic.setAttribute("icon", name);
@@ -850,6 +859,20 @@
       return st;
     }
     addStop.addEventListener("click", () => { newStop(); paintStops(); save(); });
+    // Shortcuts to the other people's live positions (person.* entities): tapping one replaces the destination and plans.
+    const peopleBox = h("span", { class: "people", style: "display:contents" });
+    function setPeople(list) {
+      peopleBox.replaceChildren(...list.map((p) => {
+        const b = h("button", { type: "button", class: "person-chip", title: `Go to ${p.name}` }, strokeIcon(PERSON, "person-icon"), p.first, h("span", { class: "where" }, p.where));
+        b.addEventListener("click", () => {
+          to.close(); to.input.value = p.first; to.committed = p.first; to.coords = p.id; to.pinned = false; to.types = null;
+          map.clearPin(to.kind); onDest();
+          if (hasPlan) { save(); return; }
+          store(); clearTimeout(replanTimer); run(false);
+        });
+        return b;
+      }));
+    }
     for (const r of Array.isArray(fields.stops) ? fields.stops.slice(0, MAX_STOPS) : []) newStop(r);
     paintStops();
 
@@ -1089,7 +1112,7 @@
     const form = h("form", { class: "trip" },
       h("div", { class: "fgroup stops-group" },
         h("div", { class: "route" }, rcol, h("div", { class: "swapcol" }, swap)),
-        h("div", { class: "addrow" }, addStop)),
+        h("div", { class: "addrow" }, addStop, peopleBox)),
       divider(),
       h("div", { class: "fgroup time-group" }, h("div", { class: "seg" }, depart, arrive), h("label", {}, when),
         h("div", { class: "return-group" }, addReturn, returnBox)), // the return belongs to the time: no divider, normal row spacing
@@ -1248,6 +1271,7 @@
         if (val(to)) { clearTimeout(replanTimer); run(false); }
       },
       setZones(zones) { zoneList = zones; },
+      setPeople,
       setRules(list) { const changed = JSON.stringify(list) !== JSON.stringify(rules); rules = list || []; if (changed && destTouched) applyRules(); },
       canAddStop: () => stops.length < MAX_STOPS,
       addStop() { const st = newStop(); paintStops(); return st ? st.f.kind : null; },
@@ -1321,6 +1345,27 @@
       menu.style.left = `${Math.max(0, Math.min(cx - root.left, root.width - 190))}px`;
       menu.style.top = `${Math.max(0, Math.min(cy - root.top, root.height - 140))}px`;
     }
+    // hass.states -> shortcuts to the other people: only with GPS, a user, and more than 300 m from the current user.
+    const setHass = (hass) => {
+      if (!trip) return;
+      const st = (hass && hass.states) || {}, uid = hass && hass.user && hass.user.id;
+      const pos = (s) => (s && s.attributes && s.attributes.latitude != null && s.attributes.longitude != null ? [Number(s.attributes.latitude), Number(s.attributes.longitude)] : null);
+      const people = Object.entries(st).filter(([id]) => id.startsWith("person."));
+      const me = uid && people.find(([, s]) => s.attributes && s.attributes.user_id === uid);
+      const mine = me && pos(me[1]);
+      const out = [];
+      if (mine) for (const [id, s] of people) {
+        const there = pos(s), name = (s.attributes && s.attributes.friendly_name) || id.slice(7);
+        if (id === me[0] || !there || !s.attributes.user_id || s.state === "unknown" || s.state === "unavailable") continue;
+        const km = haversineKm(mine, there);
+        if (km * 1000 <= 300) continue;
+        const where = s.state === "home" ? "Home" : s.state !== "not_home" ? s.state : `${km.toFixed(1)} km`;
+        out.push({ id, name, first: name.trim().split(/\s+/)[0], where });
+      }
+      const sig = JSON.stringify(out);
+      if (sig !== peopleSig) { peopleSig = sig; trip.setPeople(out); }
+    };
+    let peopleSig = null;
     const showZones = (zones) => { if (trip) trip.setZones(zones || []); view.setZones(zones || [], (z, cx, cy) => { if (trip) openMenu(z.lat, z.lon, cx, cy, z); }); };
     if (trip && view.onPoi) {
       view.onPoi(async (id) => {
@@ -1839,6 +1884,7 @@
         return true;
       },
       setZones: showZones,
+      setHass,
       update(data) {
         lastData = data;
         currentPlan = data.plan;

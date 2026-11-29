@@ -66,6 +66,7 @@ class HamburgMobilityPanel extends HTMLElement {
   // Home Assistant zones (passive ones too: they are places that take no part in HA's zone matching) are drawn on the map as round icon markers; re-read when they change.
   _syncZones() {
     if (!this._view || !this._hass.states) return;
+    if (this._view.setHass) this._view.setHass(this._hass); // shortcuts to the other people's positions
     const zones = Object.entries(this._hass.states)
       .filter(([id, st]) => id.startsWith("zone.") && st.attributes && st.attributes.latitude != null && st.attributes.longitude != null)
       .map(([id, st]) => ({ id, name: st.attributes.friendly_name || id.slice(5), lat: Number(st.attributes.latitude), lon: Number(st.attributes.longitude),
