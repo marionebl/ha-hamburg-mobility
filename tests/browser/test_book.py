@@ -45,6 +45,7 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=
         callWS: async (msg) => { (window.wsCalls ||= []).push(msg); if (window.planGate) await window.planGate(msg); return { response: { notes: [] } }; },
         callService: async (...args) => {
           const svc = args[1];
+          if (window.failSvc === svc && window.failWith !== undefined) { const f = window.failWith; if (window.failOnce) { window.failWith = undefined; } throw f; }
           if (svc === 'plans_saved') return { response: { plans: window.saved } };
           window.calls.push(args);
           if (svc === 'plan_open') { window.cur = window.openData; return { response: {} }; }

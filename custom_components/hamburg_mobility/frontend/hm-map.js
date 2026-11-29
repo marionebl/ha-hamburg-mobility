@@ -120,7 +120,10 @@
   .hm .fb-err { color: #c62828; font-size: 12px; margin-top: 4px; }
   .hm .fb { margin-top: 6px; padding: 4px 8px; border-left: 3px solid #c62828; font-size: 13px; background: rgba(128,128,128,.12); }
   .hm .fb.like { border-left-color: #2e7d32; }
-  .hm form.trip { margin-bottom: 12px; }
+  .hm form.trip { margin-bottom: 4px; }
+  .hm .divider { display: flex; justify-content: center; margin: 22px 0; color: var(--secondary-text-color, #757575); opacity: .45; }
+  .hm .divider svg { width: 120px; height: 10px; }
+  .hm .fgroup { display: block; }
   .hm details.trip > summary { display: none; min-height: 44px; align-items: center; cursor: pointer; font-weight: 600; }
   .hm .trip label { display: block; margin-bottom: 8px; font-size: 12px; opacity: .85; }
   .hm .trip input, .hm .trip select { box-sizing: border-box; width: 100%; min-height: 44px; margin-top: 2px; padding: 0 8px; font: inherit;
@@ -257,6 +260,8 @@
   .hm .trip-notes { font-size: 12px; opacity: .75; margin-top: 6px; }
   @media (max-width: 800px) {
     .hm details.trip > summary { display: flex; }
+    .hm .divider { margin: 16px 0; }
+    .hm .divider svg { width: 96px; }
     .hm { height: auto; }
     .hm .map { position: relative; height: 60vh; min-height: 280px; }
     .hm .side { position: static; width: auto; border-radius: 0; box-shadow: none; overflow: visible;
@@ -686,6 +691,30 @@
     + '<rect x="3.4" y="11.5" width="5.2" height="8" rx="2.4"/><rect x="9.2" y="10" width="5.6" height="10" rx="2.6"/><rect x="15.4" y="11.5" width="5.2" height="8" rx="2.4"/>';
   const setAttrs = (el, attrs) => { for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
   const newToken = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random()}`.replace(/\D/g, ""));
+  // Slim divider between the groups of the form and above the options: a short dotted route with a dot at each end.
+  function divider() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 120 10"); svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = '<circle cx="4" cy="5" r="2.2" fill="currentColor"/><circle cx="116" cy="5" r="2.2" fill="currentColor"/>'
+      + '<path d="M13 5H107" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-dasharray="0.1 4.4"/>';
+    const el = document.createElement("div");
+    el.className = "divider"; el.setAttribute("role", "separator");
+    el.append(svg);
+    return el;
+  }
+  // One readable sentence for any rejection: HA websocket errors are {code, message} objects, a lost connection rejects with a
+  // number (3) or an object with code 3, fetch errors carry a status. Never "[object Object]".
+  const NOT_REACHABLE = "Home Assistant is not reachable. Try again in a moment.";
+  function errorText(err) {
+    const msg = err && typeof err === "object" ? (typeof err.message === "string" ? err.message : typeof err.error === "string" ? err.error : "") : typeof err === "string" ? err : "";
+    const code = err && typeof err === "object" ? err.code : err;
+    const status = err && typeof err === "object" ? Number(err.status) : NaN;
+    if (code === 3 || code === 1 || code === "connection_lost" || [0, 502, 503, 504].includes(status)
+        || /connection lost|websocket|socket (is )?closed|failed to fetch|networkerror|load failed|network request failed/i.test(msg)) return NOT_REACHABLE;
+    if (msg.trim()) return msg;
+    const text = err == null ? "" : String(err);
+    return text && text !== "[object Object]" && typeof err !== "object" ? text : "Something went wrong";
+  }
   // "<Adult> & Kids" when the party is exactly one adult plus every non-adult member (there is at least one); else the names as a list.
   function partyText(names, members) {
     const kind = (n) => (members.find((m) => m.name === n) || {}).kind;
@@ -1040,13 +1069,17 @@
     pmSum.addEventListener("click", () => setFold(pmBody.hidden, true));
     setFold(foldNow(), false);
     syncSummary();
+    // Groups with a slim route divider between them: stops, date and time, return, settings (party and modes), then the button.
     const form = h("form", { class: "trip" },
-      h("div", { class: "route" },
-        rcol,
-        h("div", { class: "swapcol" }, swap)),
-      h("div", { class: "addrow" }, addStop),
-      h("div", { class: "seg" }, depart, arrive),
-      lab("Date and time", when), addReturn, returnBox, pm, hint,
+      h("div", { class: "fgroup stops-group" },
+        h("div", { class: "route" }, rcol, h("div", { class: "swapcol" }, swap)),
+        h("div", { class: "addrow" }, addStop)),
+      divider(),
+      h("div", { class: "fgroup time-group" }, h("div", { class: "seg" }, depart, arrive), lab("Date and time", when)),
+      divider(),
+      h("div", { class: "fgroup return-group" }, addReturn, returnBox),
+      divider(),
+      h("div", { class: "fgroup settings-group" }, pm, hint),
       go, err, notes);
     formReady = true; paintStops();
 
@@ -1160,7 +1193,7 @@
         const res = await planTrip(data);
         if (res && res.draft_id) draftId = res.draft_id;
       } catch (ex) {
-        if (mine === seq) err.textContent = (ex && ex.message) || String(ex); // the inputs stay as they are
+        if (mine === seq) err.textContent = errorText(ex); // the inputs stay as they are
       } finally {
         if (mine === seq) { busy = false; syncGo(); go.textContent = "Plan"; onReplan(false); }
       }
@@ -1368,7 +1401,7 @@
           open.hidden = false;
         }, (e) => {
           buttons.forEach((b) => { b.disabled = false; });
-          err.textContent = `Could not save: ${e && e.message ? e.message : e}`;
+          err.textContent = `Could not save: ${errorText(e)}`;
         });
       }
       open.addEventListener("click", () => {
@@ -1402,7 +1435,7 @@
         if (b.disabled) return;
         b.disabled = true; err.textContent = "";
         try { await opts.editLegs({ option_id: opt.id, first_leg: idx + 1, last_leg: opt.legs.length - 1, action: "replace", mode: "car", label: "Pick up" }); }
-        catch (x) { err.textContent = (x && x.message) || String(x); b.disabled = false; }
+        catch (x) { err.textContent = errorText(x); b.disabled = false; }
       });
       return h("div", { class: "pickup-row" }, b, err);
     }
@@ -1527,6 +1560,7 @@
 
     function drawList(data) {
       list.replaceChildren();
+      if (trip) list.append(divider());
       const head = h("div", { class: "list-head" }, h("h2", {}, "Trip options"), spinner);
       const rid = data.plan && (data.plan.saved_id || data.plan.draft_id);
       if (opts.discardPlan && rid) head.append(discardUi(data.plan));
@@ -1593,7 +1627,7 @@
           b.textContent = "Saved";
           setTimeout(() => { b.textContent = "Save trip"; }, 1500);
           if (savedBox && savedBox.open) refreshSaved();
-        } catch (x) { err.textContent = (x && x.message) || String(x); }
+        } catch (x) { err.textContent = errorText(x); }
         finally { b.disabled = false; }
       });
       return h("div", { class: "save-row" }, b, err);
@@ -1610,7 +1644,7 @@
             await opts.discardPlan(plan.saved_id ? { id: plan.saved_id } : { draft_id: plan.draft_id });
             if (trip) trip.setDraft(null);
             if (savedBox && savedBox.open) refreshSaved();
-          } catch (x) { err.textContent = (x && x.message) || String(x); paint(); }
+          } catch (x) { err.textContent = errorText(x); paint(); }
         } }),
         h("button", { type: "button", class: "discard-no", textContent: "No", onclick: paint }));
       paint();
@@ -1620,7 +1654,7 @@
     // Saved plans: collapsed under the form, loaded when it is opened.
     async function refreshSaved() {
       let plans;
-      try { plans = await opts.listSaved(); } catch (x) { savedList.replaceChildren(h("div", { class: "fb-err" }, (x && x.message) || String(x))); return; }
+      try { plans = await opts.listSaved(); } catch (x) { savedList.replaceChildren(h("div", { class: "fb-err" }, errorText(x))); return; }
       const group = (title, status) => {
         const rows = plans.filter((r) => (r.status || "planned") === status);
         return h("div", { class: `route-group ${status}` }, h("div", { class: "group-title" }, title),
@@ -1651,7 +1685,7 @@
       }
       const isDraft = rec.status === "draft";
       const actions = h("div", { class: "fb-actions" });
-      const run = async (fn) => { try { await fn(); } catch (x) { err.textContent = (x && x.message) || String(x); paint(); } };
+      const run = async (fn) => { try { await fn(); } catch (x) { err.textContent = errorText(x); paint(); } };
       const paint = () => actions.replaceChildren(
         h("button", { type: "button", class: "saved-open", textContent: "Open", onclick: () => run(async () => {
           freshOpen = true;
@@ -1688,7 +1722,7 @@
       const run = async (fn) => {
         const e = editing;
         if (e) { if (e.busy) return; e.busy = true; }
-        try { await fn(); editing = null; } catch (x) { if (editing) editing.err = (x && x.message) || String(x); else err.textContent = (x && x.message) || String(x); }
+        try { await fn(); editing = null; } catch (x) { if (editing) editing.err = errorText(x); else err.textContent = errorText(x); }
         finally { if (editing) editing.busy = false; repaint(); }
       };
       const err = h("div", { class: "edit-err" });
@@ -1763,7 +1797,7 @@
             booked.set(a.proposal_id, `Booked: ${b.station || a.station} ${span(b.begin || a.begin, b.end || a.end)}${b.id ? ` (booking ${b.id})` : ""}`);
             show();
           } catch (e) {
-            show(`Could not book: ${(e && e.message) || e}. Plan again, the proposal may have expired.`);
+            show(`Could not book: ${errorText(e)}. Plan again, the proposal may have expired.`);
           } finally { busy = false; }
         });
         box.replaceChildren(
@@ -1800,5 +1834,5 @@
     };
   }
 
-  root.HmMap = { mount };
+  root.HmMap = { mount, errorText };
 })(globalThis);

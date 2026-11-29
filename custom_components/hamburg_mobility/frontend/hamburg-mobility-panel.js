@@ -1,6 +1,8 @@
 // Sidebar panel: plain web component, no build step. Leaflet (OSM) or Google Maps is loaded at runtime.
 const BASE = new URL(".", import.meta.url);
 const VERSION = new URL(import.meta.url).search; // cache-busting query set by the integration
+// The map script owns the readable error text; before it is loaded the plain message is the fallback.
+const errorText = (e) => (globalThis.HmMap && globalThis.HmMap.errorText ? globalThis.HmMap.errorText(e) : (e && e.message) || "Something went wrong");
 const LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist";
 
 function loadScript(src, referrerPolicy) {
@@ -88,7 +90,7 @@ class HamburgMobilityPanel extends HTMLElement {
     try {
       data = await this._hass.callApi("GET", "hamburg_mobility/map");
     } catch (err) {
-      this._host.textContent = `Could not load the map data: ${err.message || err}`;
+      this._host.textContent = `Could not load the map data: ${errorText(err)}`;
       return;
     }
     let notice;
@@ -102,7 +104,7 @@ class HamburgMobilityPanel extends HTMLElement {
         };
         this._mount(gm, "google");
       } catch (err) {
-        notice = `Google Maps did not load (${err.message || err}); showing OpenStreetMap.`;
+        notice = `Google Maps did not load (${errorText(err)}); showing OpenStreetMap.`;
       }
     }
     this._data = data;
@@ -144,7 +146,7 @@ class HamburgMobilityPanel extends HTMLElement {
     try {
       await loadLibs();
     } catch (err) {
-      this._host.textContent = `Could not load the map library (needs internet access in the browser): ${err.message}`;
+      this._host.textContent = `Could not load the map library (needs internet access in the browser): ${errorText(err)}`;
       return;
     }
     if (!this._leafletCss) {
