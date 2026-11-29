@@ -307,7 +307,7 @@
     },
     "plan_save": {
       "name": "Save plan",
-      "description": "Save the last plan (with the map geometry and any leg edits) under a name.",
+      "description": "Save one option of the last plan (with geometry, leg edits and the trip query) under a name.",
       "fields": {
         "name": {
           "name": "Name",

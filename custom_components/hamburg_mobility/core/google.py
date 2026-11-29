@@ -5,6 +5,7 @@ Every failure becomes GoogleError; messages never contain the key (it travels in
 from __future__ import annotations
 
 import asyncio
+import re
 import time as _time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -16,6 +17,9 @@ from .geo import decode_polyline
 from .models import Place
 
 PLACES_URL = "https://places.googleapis.com/v1/places:searchText"
+AUTOCOMPLETE_URL = "https://places.googleapis.com/v1/places:autocomplete"
+PLACE_DETAILS_URL = "https://places.googleapis.com/v1/places/"
+PLACE_DETAILS_MASK = "displayName,location"
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 AIR_QUALITY_URL = "https://airquality.googleapis.com/v1/currentConditions:lookup"
 # Smallest masks that carry what we use; displayName + location bill as Text Search Pro.
@@ -23,6 +27,7 @@ PLACES_MASK = "places.displayName,places.location"
 ROUTES_MASK = "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"
 HAMBURG_CENTER = {"latitude": 53.55, "longitude": 10.0}
 HAMBURG_BIAS_RADIUS_M = 50000.0
+_PLACE_ID = re.compile(r"[A-Za-z0-9_-]{1,300}")
 _PLACE_TTL_S = 24 * 3600
 _PLACE_CACHE: dict[str, tuple[float, Place | None]] = {}  # module level: survives client re-creation
 _TIMEOUT = aiohttp.ClientTimeout(total=20)
@@ -56,6 +61,61 @@ class GoogleClient:
                 return await resp.json()
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
             raise GoogleError(f"Google {api} failed: {type(err).__name__}") from err
+
+    async def _get(self, url: str, params: dict[str, str], mask: str) -> Any:
+        api = url.split("/")[2].split(".")[0]
+        try:
+            async with self._session.get(url, params=params, headers={"X-Goog-Api-Key": self._key, "X-Goog-FieldMask": mask},
+                                         timeout=_TIMEOUT) as resp:
+                if resp.status != 200:
+                    raise GoogleError(f"Google {api} returned HTTP {resp.status}")
+                return await resp.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            raise GoogleError(f"Google {api} failed: {type(err).__name__}") from err
+
+    async def autocomplete(self, text: str, session_token: str | None = None, center: tuple[float, float] | None = None,
+                           n: int = 5) -> list[dict[str, str]]:
+        """Places (New) Autocomplete: up to n items {label, secondary, value: "place:<id>"}, biased 50 km around `center`."""
+        lat, lon = center or (HAMBURG_CENTER["latitude"], HAMBURG_CENTER["longitude"])
+        body: dict[str, Any] = {"input": text, "languageCode": "de",
+                                "locationBias": {"circle": {"center": {"latitude": lat, "longitude": lon}, "radius": HAMBURG_BIAS_RADIUS_M}}}
+        if session_token:
+            body["sessionToken"] = session_token
+        data = await self._post(AUTOCOMPLETE_URL, body)
+        items = []
+        for sug in data.get("suggestions") or []:
+            pred = sug.get("placePrediction")
+            if not pred or not pred.get("placeId"):
+                continue
+            fmt = pred.get("structuredFormat") or {}
+            label = (fmt.get("mainText") or {}).get("text") or (pred.get("text") or {}).get("text") or ""
+            items.append({"label": label, "secondary": (fmt.get("secondaryText") or {}).get("text") or "",
+                          "value": f"place:{pred['placeId']}"})
+        return items[:n]
+
+    async def place_details(self, place_id: str, session_token: str | None = None) -> Place | None:
+        """Place Details (New) for an autocomplete id; None when Google does not know it. Cached for 24 h."""
+        if not _PLACE_ID.fullmatch(place_id):
+            raise GoogleError("Invalid Google place id")
+        key = f"id:{place_id}"
+        cached = _PLACE_CACHE.get(key)
+        if cached and _time.monotonic() - cached[0] < _PLACE_TTL_S:
+            return cached[1]
+        try:
+            data = await self._get(PLACE_DETAILS_URL + place_id, {"sessionToken": session_token} if session_token else {},
+                                   PLACE_DETAILS_MASK)
+        except GoogleError as err:
+            if "HTTP 404" in str(err):
+                _PLACE_CACHE[key] = (_time.monotonic(), None)
+                return None
+            raise
+        try:
+            loc = data["location"]
+            place = Place((data.get("displayName") or {}).get("text") or place_id, float(loc["latitude"]), float(loc["longitude"]))
+        except (KeyError, TypeError, ValueError) as err:
+            raise GoogleError("Google place details returned an unexpected shape") from err
+        _PLACE_CACHE[key] = (_time.monotonic(), place)
+        return place
 
     async def search_place(self, text: str) -> Place | None:
         """First Text Search hit around Hamburg, or None when Google knows nothing."""

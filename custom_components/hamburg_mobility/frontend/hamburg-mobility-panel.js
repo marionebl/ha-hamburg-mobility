@@ -107,6 +107,7 @@ class HamburgMobilityPanel extends HTMLElement {
       userName: this._hass.user?.name,
       editLegs: async (data) => { await this._hass.callService("hamburg_mobility", "edit_legs", data, undefined, false, true); await this._reload(); },
       resetLegs: async (data) => { await this._hass.callService("hamburg_mobility", "reset_legs", data, undefined, false, true); await this._reload(); },
+      suggest: async (q, session) => this._hass.callApi("GET", `hamburg_mobility/suggest?q=${encodeURIComponent(q)}&session=${encodeURIComponent(session || "")}`),
       savePlan: (data) => this._svc("plan_save", data),
       listSaved: async () => ((await this._svc("plans_saved", {})).plans || []),
       openPlan: async (data) => { await this._svc("plan_open", data); await this._reload(); },
@@ -138,14 +139,15 @@ class HamburgMobilityPanel extends HTMLElement {
 
   // The explicit reload after a plan replaces the event reload (skipped while planning), so the list renders once.
   async _plan(service_data) {
-    this._planning = true;
+    const mine = (this._planSeq = (this._planSeq || 0) + 1);
+    this._planning = (this._planning || 0) + 1;
     let res;
     try {
       res = await this._hass.callWS({ type: "call_service", domain: "hamburg_mobility", service: "plan_trip", service_data, return_response: true });
     } finally {
-      this._planning = false;
+      this._planning -= 1;
     }
-    await this._reload();
+    if (mine === this._planSeq) await this._reload(); // a superseded request must not overwrite the newer plan
     return (res && res.response) || {};
   }
 

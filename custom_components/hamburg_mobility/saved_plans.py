@@ -1,4 +1,4 @@
-"""Plans the user saved: the full last plan (geometry and leg edits included), newest 50 kept."""
+"""Trips the user saved: one option of the last plan (geometry and leg edits included) with its query, newest 50 kept."""
 from __future__ import annotations
 
 import copy
@@ -45,12 +45,16 @@ class SavedPlansStore:
     def get(self, plan_id: str) -> dict[str, Any] | None:
         return next((r for r in self.records if r["id"] == plan_id), None)
 
-    async def async_save(self, plan: dict[str, Any], name: str | None, option_id: str | None,
+    async def async_save(self, plan: dict[str, Any], name: str | None, option_id: str,
                          plan_id: str | None = None) -> dict[str, Any]:
         old = self.get(plan_id) if plan_id else None
         if plan_id and old is None:
             raise KeyError(plan_id)
+        # One trip: the query (origin, destination, when, party, via, ...) and only the chosen option.
         body = {k: v for k, v in copy.deepcopy(plan).items() if k not in OPEN_ONLY}
+        body["options"] = [o for o in body["options"] if o["id"] == option_id]
+        if not body["options"]:
+            raise ValueError(f"Unknown option_id {option_id!r}")
         record = {"id": old["id"] if old else uuid.uuid4().hex, "created_at": dt_util.utcnow().isoformat(),
                   "name": name or (old["name"] if old else default_name(plan)),
                   "selected_option_id": option_id, "plan": body}

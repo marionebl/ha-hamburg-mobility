@@ -20,7 +20,7 @@ def _plan(availability):
     return dict(PLAN, options=[transit, cs])
 
 
-def _panel(browser, availability=AVAIL, mode="ok", plan=None):
+def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(5000)
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
@@ -30,16 +30,17 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None):
         path=str(FRONTEND / r.request.url.split("/")[-1].split("?")[0]), content_type="text/javascript; charset=utf-8")
         if r.request.url.split("/")[-1].split("?")[0].endswith(".js") else r.fulfill(body="<body></body>", content_type="text/html"))
     page.goto("https://hm.test/index.html")
-    data = dict(DATA, plan=plan or _plan(availability), map_provider="osm")
+    data = dict(DATA, plan=plan or _plan(availability), map_provider="osm", party_members=members or [])
     page.evaluate("""async ([data, mode]) => {
       await import('/hamburg-mobility-panel.js?v=t');
-      window.calls = []; window.saved = []; window.cur = null; window.openData = null; window.mode = mode; window.release = null;
+      window.opened = []; window.open = (...a) => { window.opened.push(a); return null; }; window.calls = []; window.saved = []; window.cur = null; window.openData = null; window.mode = mode; window.release = null;
       const el = document.createElement('hamburg-mobility-panel');
       document.body.style.margin = '0'; document.body.append(el);
       el.hass = {
         user: { name: 'Test User' },
-        callApi: async () => window.cur || data,
+        callApi: async (method, path) => { if (String(path).includes('suggest')) return []; window.reloads = (window.reloads || 0) + 1; return window.cur || data; },
         connection: { subscribeEvents: async () => () => {} },
+        callWS: async (msg) => { (window.wsCalls ||= []).push(msg); if (window.planGate) await window.planGate(msg); return { response: { notes: [] } }; },
         callService: async (...args) => {
           const svc = args[1];
           if (svc === 'plans_saved') return { response: { plans: window.saved } };
@@ -98,7 +99,7 @@ def test_confirm_calls_cambio_book_once_even_on_double_click(browser):
     page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelector('.booked')")
     assert _calls(page) == [["hamburg_mobility", "cambio_book", {"proposal_id": "p-42", "confirm": True}, None, False, True]]
     booked = _q(page, ".booked").inner_text()
-    assert booked.startswith("Booked: Falkenried") and "05.12." in booked and "10:15–18:00" in booked and "9001" in booked  # the date shows because it is not today
+    assert booked.startswith("Booked: Falkenried") and "10:15–18:00" in booked and "9001" in booked and "05.12." not in booked  # the trip is on that day
     assert _q(page, "button.book").count() == 0 and _q(page, "button.confirm-book-yes").count() == 0
 
 

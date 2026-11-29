@@ -48,6 +48,18 @@ plan_trip:
       description: "When the party leaves the destination for the return trip. Sets the Cambio return time (leave time + estimated drive back + 15 min, rounded up to the quarter hour) if return_at is not given. The response has it as cambio_return_at."
       selector:
         datetime:
+    via:
+      description: "Up to two stops on the way, in order (same formats as destination). Each leg is planned after the previous one; every option keeps its mode family (a Cambio car goes on from the stop, a bike_park or own-bike option never reuses a bike locked earlier). Needs a departure time: not supported with arrive_by."
+      example: "Bahrenfeld Bahnhof"
+      selector:
+        text:
+          multiple: true
+    stay_min:
+      description: "Minutes spent at each stop in via, in the same order. Default 0."
+      example: "30"
+      selector:
+        text:
+          multiple: true
 sharing_nearby:
   description: "List shared vehicles near a location, nearest first: Cambio stations (station-based cars; the car count is NOT live), Getaround cars (live positions) and StadtRAD bikes (live, only when an API key is configured). Each result has provider, name, distance_m, lat, lon, classes (vehicle types), count and a live flag; Cambio results also have station_id."
   fields:
@@ -286,7 +298,7 @@ reset_legs:
 
 plan_save:
   name: Save plan
-  description: "Save the last plan (with the map geometry and any leg edits) under a name. Newest 50 are kept."
+  description: "Save one option of the last plan (with the map geometry, any leg edits and the trip query) under a name. Newest 50 are kept."
   fields:
     name:
       description: "Name of the saved plan. Default: destination, weekday, date and time."
@@ -294,8 +306,8 @@ plan_save:
       selector:
         text:
     option_id:
-      description: "Option of the plan to remember as the selected one."
-      required: false
+      description: "Option of the last plan to save, for example transit-1."
+      required: true
       selector:
         text:
     id:

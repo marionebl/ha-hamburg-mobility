@@ -4,14 +4,20 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+import aiohttp
 import voluptuous as vol
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.http import KEY_HASS
 
+import time
+
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
 from .const import CONF_GOOGLE_MAPS_API_KEY, DOMAIN
-from .data import party_members, settings
+from .core import GoogleClient, GoogleError, TransitousClient, TransitousError
+from .data import entry_contact, google_server_key, home_location, party_members, settings
 from .services import FEEDBACK_SCHEMA, add_feedback
 
 
@@ -55,3 +61,51 @@ class HamburgMobilityFeedbackView(HomeAssistantView):
         except (ValueError, vol.Invalid, ServiceValidationError) as err:
             return self.json_message(str(err), 400)
         return self.json(record)
+
+
+SUGGEST_MIN_CHARS = 3
+SUGGEST_TTL_S = 600
+SUGGEST_MAX_CACHE = 300
+_SUGGEST_CACHE: dict[tuple[str, bool], tuple[float, list[dict[str, str]]]] = {}
+
+
+class HamburgMobilitySuggestView(HomeAssistantView):
+    """Typeahead for the trip form: Google Places autocomplete with the server key, else the Transitous geocoder."""
+
+    url = "/api/hamburg_mobility/suggest"
+    name = "api:hamburg_mobility:suggest"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        hass = request.app[KEY_HASS]
+        q = request.query.get("q", "").strip()
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        if len(q) < SUGGEST_MIN_CHARS or not entries:
+            return self.json([])
+        entry = entries[0]
+        key = google_server_key(entry)
+        cache_key = (q.lower(), key is not None)
+        hit = _SUGGEST_CACHE.get(cache_key)
+        if hit and time.monotonic() - hit[0] < SUGGEST_TTL_S:
+            return self.json(hit[1])
+        session = async_get_clientsession(hass)
+        items: list[dict[str, str]] | None = None
+        if key:
+            try:
+                items = await GoogleClient(session, key).autocomplete(q, (request.query.get("session") or "")[:100] or None,
+                                                                       home_location(hass))
+            except GoogleError:
+                items = None  # fall back below; a failure is not cached
+        cacheable = items is not None
+        if items is None:
+            try:
+                places = await TransitousClient(session, entry_contact(entry)).geocode(q, 5)
+            except (TransitousError, aiohttp.ClientError, TimeoutError):
+                return self.json([])
+            items = [{"label": p.name, "secondary": "", "value": f"{p.lat:.5f},{p.lon:.5f}"} for p in places[:5]]
+            cacheable = key is None
+        if cacheable:
+            if len(_SUGGEST_CACHE) >= SUGGEST_MAX_CACHE:
+                _SUGGEST_CACHE.pop(next(iter(_SUGGEST_CACHE)))
+            _SUGGEST_CACHE[cache_key] = (time.monotonic(), items)
+        return self.json(items)

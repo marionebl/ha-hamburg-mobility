@@ -36,6 +36,9 @@ PLAN_SCHEMA = vol.Schema({
     vol.Optional("include_geometry", default=False): cv.boolean,
     vol.Optional("return_at"): cv.datetime,
     vol.Optional("return_leave_at"): cv.datetime,
+    vol.Optional("via"): vol.All(cv.ensure_list, [cv.string], vol.Length(max=2)),
+    vol.Optional("stay_min"): vol.All(cv.ensure_list, [vol.All(vol.Coerce(int), vol.Range(min=0, max=1440))],
+                                      vol.Length(max=2)),
 })
 SHARING_SCHEMA = vol.Schema({
     vol.Optional("location"): cv.string,
@@ -78,7 +81,7 @@ EDIT_LEGS_SCHEMA = vol.Schema({
 RESET_LEGS_SCHEMA = vol.Schema({vol.Required("option_id"): cv.string})
 PLAN_SAVE_SCHEMA = vol.Schema({
     vol.Optional("name"): vol.All(cv.string, vol.Length(min=1, max=80)),
-    vol.Optional("option_id"): cv.string,
+    vol.Required("option_id"): cv.string,
     vol.Optional("id"): cv.string,
 })
 PLANS_SAVED_SCHEMA = vol.Schema({vol.Optional("limit", default=20): vol.All(vol.Coerce(int), vol.Range(min=1, max=50))})
@@ -150,6 +153,7 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
             when, p["arrive_by"], profile, entry_contact(entry), return_at, d.cambio_account,
             google_server_key(entry),
             return_leave_at=_berlin(p["return_leave_at"]) if p.get("return_leave_at") else None,
+            via=[_place(hass, v) for v in p.get("via", [])], stay_min=p.get("stay_min"),
             stadtrad=[GbfsStation(**s) for s in d.stadtrad.data["stations"]] if d.stadtrad else None)
     except ValueError as err:  # place not found
         raise ServiceValidationError(str(err)) from err
@@ -226,15 +230,12 @@ async def _plan_save(call: ServiceCall) -> ServiceResponse:
     plan = d.last_plan
     if plan is None:
         raise ServiceValidationError("No plan to save, plan a trip first")
-    option_id = p.get("option_id")
-    if option_id is not None:
-        _plan_option(call.hass, option_id)
+    option_id = p["option_id"]
+    _plan_option(call.hass, option_id)
     try:
         record = await d.saved_plans.async_save(plan, p.get("name"), option_id, p.get("id"))
     except KeyError as err:
         raise ServiceValidationError(f"Unknown saved plan id {p['id']!r}") from err
-    plan["saved_id"] = record["id"]  # the panel sends it back, so a second Save overwrites this record
-    call.hass.bus.async_fire(EVENT_PLAN_UPDATED, {"options": len(plan["options"])})
     return summary(record)
 
 

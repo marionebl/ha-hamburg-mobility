@@ -94,7 +94,8 @@ def _page(browser, plan, google=False, dark=False, size="desktop", data=None, us
     page.add_script_tag(path=MAP_JS)
     page.evaluate("""([data, google, dark, userName]) => {
       const opts = { dark, userName, postFeedback: async (b) => ({ ...b, verdict: b.verdict }),
-        planTrip: async (d) => { window.sent = d; return { notes: [] }; } };
+        planTrip: async (d) => { window.sent = d; (window.sentAll ||= []).push(d); return { notes: [] }; },
+        suggest: async (q, token) => { (window.suggestCalls ||= []).push([q, token]); return window.suggestions || []; } };
       if (google) opts.provider = "google";
       window.view = HmMap.mount(document.getElementById("app"), google ? window.google.maps : window.L, opts);
       window.view.update(data);

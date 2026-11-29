@@ -27,11 +27,14 @@ def _open_list(page):
 
 def test_save_sends_the_selected_option_id_and_no_id_for_a_fresh_plan(browser):
     page = _panel(browser, plan=PLAN)
+    assert _q(page, ".list-head button").count() == 0  # not in the options header any more
     _q(page, ".opt >> nth=1").click(position={"x": 20, "y": 10})
-    _q(page, "button.save-plan").click()
+    _q(page, ".opt >> nth=1 >> button.save-plan").click()
     page.wait_for_function("window.calls.length === 1")
     assert _calls(page) == [["hamburg_mobility", "plan_save", {"option_id": "bike_transit-1"}, None, False, True]]
-    assert _q(page, "button.save-plan").inner_text() == "Saved"
+    assert _q(page, ".opt >> nth=1 >> button.save-plan").inner_text() == "Saved"
+    assert _q(page, ".opt >> nth=1").evaluate("(e) => e.classList.contains('open')")  # saving does not fold the card
+    assert _q(page, "button.save-plan").count() == len(PLAN["options"])  # one per card
 
 
 def test_saved_list_is_collapsed_and_renders_name_date_and_chips(browser):
@@ -57,7 +60,8 @@ def test_open_calls_plan_open_and_redraws_with_the_saved_selection(browser):
     page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt')[1].classList.contains('sel')")
     assert _calls(page) == [["hamburg_mobility", "plan_open", {"id": "s2"}, None, False, True]]
     assert _q(page, ".opt.sel").count() == 1
-    _q(page, "button.save-plan").click()  # an opened plan is saved over its own record
+    _q(page, ".opt >> nth=1").click(position={"x": 20, "y": 10})
+    _q(page, ".opt >> nth=1 >> button.save-plan").click()  # an opened trip is saved over its own record
     page.wait_for_function("window.calls.length === 2")
     assert _calls(page)[1][2] == {"option_id": "bike_transit-1", "id": "s2"}
 
@@ -98,3 +102,33 @@ def test_screenshot_saved_list(browser):
     page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.saved-item').length === 2")
     if os.environ.get("HM_SHOT_DIR"):
         page.screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_saved_plans.png")
+
+
+def _calendar(page, rec):
+    _open_list(page)
+    page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelector('.saved-calendar')")
+    _q(page, ".saved-item >> nth=0 >> button.saved-calendar").click()
+    return page.evaluate("window.opened")
+
+
+def test_add_to_calendar_opens_claude_with_the_id_name_and_the_other_adult(browser):
+    from urllib.parse import parse_qs, urlparse
+    members = [{"name": "Test", "kind": "adult"}, {"name": "Ada", "kind": "adult"}, {"name": "Cleo", "kind": "child"}]
+    page = _panel(browser, plan=PLAN, members=members)
+    _setup(page, [_saved(2, "Pickup trip")])
+    opened = _calendar(page, None)
+    assert len(opened) == 1 and opened[0][1] == "_blank"
+    url = urlparse(opened[0][0])
+    assert (url.scheme, url.netloc, url.path) == ("https", "claude.ai", "/new")
+    prompt = parse_qs(url.query)["q"][0]
+    assert prompt == ("Add my saved Hamburg Mobility trip s2 (Pickup trip) to my Google Calendar: travel there with a 15 min buffer, "
+                      "the stay at the destination, and the trip back. Invite Ada. Show me the events before creating them.")
+    assert _calls(page) == []  # nothing is called in Home Assistant
+
+
+def test_calendar_prompt_omits_the_invite_without_another_adult(browser):
+    from urllib.parse import parse_qs, urlparse
+    page = _panel(browser, plan=PLAN, members=[{"name": "Test", "kind": "adult"}, {"name": "Cleo", "kind": "child"}])
+    _setup(page, [_saved(2, "Pickup trip")])
+    prompt = parse_qs(urlparse(_calendar(page, None)[0][0]).query)["q"][0]
+    assert "Invite" not in prompt and prompt.endswith("the trip back. Show me the events before creating them.")

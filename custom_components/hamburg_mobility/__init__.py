@@ -24,7 +24,7 @@ from .data import (
 )
 from .feedback import FeedbackStore
 from .saved_plans import SavedPlansStore
-from .http import HamburgMobilityFeedbackView, HamburgMobilityMapView
+from .http import HamburgMobilityFeedbackView, HamburgMobilityMapView, HamburgMobilitySuggestView
 from .services import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -47,6 +47,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_register_services(hass)
     hass.http.register_view(HamburgMobilityMapView())
     hass.http.register_view(HamburgMobilityFeedbackView())
+    hass.http.register_view(HamburgMobilitySuggestView())
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(_FRONTEND_DIR), cache_headers=False)]
     )

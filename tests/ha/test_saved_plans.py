@@ -1,5 +1,6 @@
 """plan_save / plans_saved / plan_open / plan_delete (invented names)."""
 import pytest
+import voluptuous as vol
 from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.hamburg_mobility.const import EVENT_PLAN_UPDATED
@@ -22,25 +23,31 @@ async def test_save_uses_a_default_name_and_returns_no_geometry(hass, setup, cal
     assert "plan" not in rec and "geometry" not in str(rec)
     stored = entry.runtime_data.saved_plans.get(rec["id"])
     assert any(leg["geometry"] for o in stored["plan"]["options"] for leg in o["legs"])  # the record keeps the geometry
-    named = await call("plan_save", name="Weekend")
-    assert named["name"] == "Weekend" and named["selected_option_id"] is None
+    named = await call("plan_save", name="Weekend", option_id=opt["id"])
+    assert named["name"] == "Weekend"
+    assert [o["id"] for o in stored["plan"]["options"]] == [opt["id"]]  # only the chosen option is stored
+    assert stored["plan"]["destination"]["name"] and stored["plan"]["when"] and "arrive_by" in stored["plan"] and "profile" in stored["plan"]
+    assert len(res["options"]) > 1
 
 
 async def test_save_without_a_plan_or_with_an_unknown_option_errors(hass, setup, call):
     await setup()
     with pytest.raises(ServiceValidationError, match="plan a trip first"):
-        await call("plan_save")
-    await call("plan_trip", **PLAN, profile="alone")
+        await call("plan_save", option_id="transit-0")
+    res = await call("plan_trip", **PLAN, profile="alone")
+    with pytest.raises(vol.Invalid):
+        await call("plan_save")  # the option is required
+    ok = res["options"][0]["id"]
     with pytest.raises(ServiceValidationError, match="Unknown option_id"):
         await call("plan_save", option_id="nope-9")
     with pytest.raises(ServiceValidationError, match="Unknown saved plan"):
-        await call("plan_save", id="missing")
+        await call("plan_save", id="missing", option_id=ok)
 
 
 async def test_list_is_newest_first_and_limited(hass, setup, call):
-    await _plan(setup, call)
+    _, res = await _plan(setup, call)
     for n in ("A", "B", "C"):
-        await call("plan_save", name=n)
+        await call("plan_save", name=n, option_id=res["options"][0]["id"])
     names = [p["name"] for p in (await call("plans_saved"))["plans"]]
     assert names == ["C", "B", "A"]
     assert [p["name"] for p in (await call("plans_saved", limit=2))["plans"]] == ["C", "B"]
@@ -61,7 +68,8 @@ async def test_open_restores_the_plan_with_edits_and_fires_the_event(hass, setup
     assert len(events) == 1
     assert out["selected_option_id"] == opt["id"] and "geometry" not in str(out["plan"]) and "original_legs" not in str(out["plan"])
     cur = entry.runtime_data.last_plan
-    got = next(o for o in cur["options"] if o["id"] == opt["id"])
+    assert [o["id"] for o in cur["options"]] == [opt["id"]]  # the opened plan has just this trip
+    got = cur["options"][0]
     assert got["edited"] and got["legs"][-1]["label"] == "Pickup" and got["original_legs"] and any(l["geometry"] for l in got["legs"])
     client = await hass_client()
     body = await (await client.get("/api/hamburg_mobility/map")).json()
@@ -88,8 +96,8 @@ async def test_editing_an_opened_plan_changes_the_saved_one_only_when_saved_agai
 
 
 async def test_delete_and_the_cap_of_fifty(hass, setup, call):
-    await _plan(setup, call)
-    ids = [(await call("plan_save", name=f"P{i}"))["id"] for i in range(52)]
+    _, res = await _plan(setup, call)
+    ids = [(await call("plan_save", name=f"P{i}", option_id=res["options"][0]["id"]))["id"] for i in range(52)]
     plans = (await call("plans_saved", limit=50))["plans"]
     assert len(plans) == 50 and plans[0]["name"] == "P51" and plans[-1]["name"] == "P2"
     assert (await call("plan_delete", id=ids[51])) == {"deleted": ids[51]}
@@ -100,10 +108,19 @@ async def test_delete_and_the_cap_of_fifty(hass, setup, call):
         await call("plan_open", id=ids[0])  # dropped by the cap
 
 
-async def test_saving_marks_the_open_plan_so_the_next_save_overwrites(hass, setup, call):
-    entry, _ = await _plan(setup, call)
-    rec = await call("plan_save")
+async def test_an_opened_trip_is_saved_over_its_own_record_by_id(hass, setup, call):
+    entry, res = await _plan(setup, call)
+    oid = res["options"][0]["id"]
+    rec = await call("plan_save", option_id=oid)
+    await call("plan_open", id=rec["id"])
     assert entry.runtime_data.last_plan["saved_id"] == rec["id"]
-    assert "saved_id" not in entry.runtime_data.saved_plans.get(rec["id"])["plan"]
-    again = await call("plan_save", id=entry.runtime_data.last_plan["saved_id"])
+    again = await call("plan_save", option_id=oid, id=entry.runtime_data.last_plan["saved_id"])
     assert again["id"] == rec["id"] and len((await call("plans_saved"))["plans"]) == 1
+
+
+async def test_saving_two_options_of_one_plan_makes_two_records(hass, setup, call):
+    entry, res = await _plan(setup, call)
+    a, b = res["options"][0]["id"], res["options"][1]["id"]
+    ra, rb = await call("plan_save", option_id=a), await call("plan_save", option_id=b)
+    assert ra["id"] != rb["id"] and len((await call("plans_saved"))["plans"]) == 2
+    assert entry.runtime_data.last_plan.get("saved_id") is None  # saving does not turn the fresh plan into an opened one

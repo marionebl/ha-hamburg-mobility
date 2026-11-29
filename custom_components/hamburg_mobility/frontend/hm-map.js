@@ -21,7 +21,12 @@
   ICONS.child = "M9 11.75c-.69 0-1.25.56-1.25 1.25s.56 1.25 1.25 1.25 1.25-.56 1.25-1.25S9.69 11.75 9 11.75zm6 0c-.69 0-1.25.56-1.25 1.25s.56 1.25 1.25 1.25 1.25-.56 1.25-1.25-.56-1.25-1.25-1.25zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8 0-.29.02-.58.05-.86 2.36-1.05 4.23-2.98 5.21-5.37C11.07 8.33 14.05 10 17.43 10c.78 0 1.53-.09 2.25-.26.21.71.32 1.47.32 2.26 0 4.41-3.59 8-8 8z";
   ICONS.more = "M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z";
   const PENCIL = "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
-  const ICON_OF = { walk: "walk", bike: "bike", car: "car", other: "more", u_bahn: "subway", bus: "bus", ferry: "ferry" }; // other categories: train
+  ICONS.pause = "M6 19h4V5H6v14zm8-14v14h4V5h-4z";
+  ICONS.swap = "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z";
+  // Cargo bike (long-john): a box in front of a small wheel, a long frame to the rear wheel. Original drawing, not a brand mark.
+  const CARGO = `<path d="M1 5.5h9.5v6.5H1z"/><path fill-rule="evenodd" d="M20 12.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zm0 1.6a2.9 2.9 0 1 1 0 5.8 2.9 2.9 0 0 1 0-5.8zM5 15.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/>`
+    + `<path d="M8 19.2h12v-1.4H8zM13.2 18.6l2.6-7.6H19V9.6h-4.2l-3 8.4z"/>`;
+  const ICON_OF = { walk: "walk", bike: "bike", car: "car", other: "more", stay: "pause", u_bahn: "subway", bus: "bus", ferry: "ferry" }; // other categories: train
   const STRATEGY = { transit: "Transit", bike: "Bike", bike_transit: "Bike + transit", car_share: "Car share" };
   const hex = (c) => (c ? `#${c}` : null);
   const CSS = `
@@ -121,8 +126,39 @@
   .hm .trip label { display: block; margin-bottom: 8px; font-size: 12px; opacity: .85; }
   .hm .trip input, .hm .trip select { box-sizing: border-box; width: 100%; min-height: 44px; margin-top: 2px; padding: 0 8px; font: inherit;
         font-size: 16px; color: inherit; background: var(--card-background-color, #fff); border: 1px solid rgba(128,128,128,.6); border-radius: 8px; }
-  .hm .trip .row { display: flex; gap: 8px; align-items: flex-end; }
-  .hm .trip .row > label { flex: 1; min-width: 0; }
+  .hm .trip .fld { display: block; margin-bottom: 4px; }
+  .hm .trip .lbl { display: block; font-size: 12px; opacity: .85; }
+  .hm .trip .inp { position: relative; }
+  .hm .trip .inp input { padding-right: 44px; }
+  .hm .pin-btn { position: absolute; right: 2px; top: 2px; min-height: 40px; width: 40px; padding: 0; border: 0; background: transparent; color: inherit; }
+  .hm .pin-btn svg { width: 22px; height: 22px; fill: currentColor; }
+  .hm .sugg { position: absolute; left: 0; right: 0; top: 100%; z-index: 1100; margin-top: 2px; overflow: hidden; border-radius: 8px;
+              background: var(--card-background-color, #fff); color: var(--primary-text-color, inherit); border: 1px solid rgba(128,128,128,.6);
+              box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+  .hm .sugg[hidden], .hm .pick-banner[hidden], .hm .add-stop[hidden] { display: none; }
+  .hm .sugg-item { padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; min-height: 36px; justify-content: center; }
+  .hm .sugg-item.on, .hm .sugg-item:hover { background: rgba(128,128,128,.25); }
+  .hm .s-main { font-size: 14px; }
+  .hm .s-sec { font-size: 12px; opacity: .7; }
+  .hm .swaprow { display: flex; justify-content: flex-end; height: 20px; margin: -2px 0 -2px; }
+  .hm .swap { min-height: 28px; height: 28px; min-width: 40px; padding: 0; border-radius: 14px; }
+  .hm .swap svg, .hm .stop-remove svg { width: 18px; height: 18px; fill: currentColor; }
+  .hm .stop-extra { display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 6px; }
+  .hm .trip .stop-extra label { display: flex; align-items: center; gap: 4px; margin: 0; }
+  .hm .trip .stop-extra input.stay { width: 64px; min-height: 32px; margin: 0; padding: 0 6px; }
+  .hm .stop-remove { min-height: 32px; min-width: 32px; padding: 0; font-size: 18px; line-height: 1; }
+  .hm .add-stop { border: 0; background: transparent; color: var(--c, #1e88e5); min-height: 32px; padding: 0; }
+  .hm .addrow { margin-bottom: 8px; }
+  .hm .map.picking, .hm .map.picking .leaflet-interactive, .hm .map.picking .leaflet-grab { cursor: crosshair !important; }
+  .hm .pick-banner { position: absolute; top: 10px; left: 56px; z-index: 1200; display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 12px;
+                     border-radius: 18px; background: var(--card-background-color, #fff); color: var(--primary-text-color, #202124);
+                     box-shadow: 0 2px 8px rgba(0,0,0,.4); font-size: 13px; }
+  .hm .pick-banner button { min-height: 32px; }
+  .hm .spinner { width: 14px; height: 14px; margin-left: 8px; border: 2px solid rgba(128,128,128,.5); border-top-color: var(--c, #1e88e5); border-radius: 50%; animation: hmspin .8s linear infinite; }
+  .hm .spinner[hidden] { display: none; }
+  .hm .list-head h2 { flex: 1; }
+  @keyframes hmspin { to { transform: rotate(360deg); } }
+  .hm .chip.stay { color: #78909c; }
   .hm .trip .seg { display: flex; margin-bottom: 8px; }
   .hm .trip .seg button { flex: 1; border-radius: 0; }
   .hm .trip .seg button:first-child { border-radius: 8px 0 0 8px; }
@@ -181,9 +217,14 @@
     const m = Math.round(s / 60);
     return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`;
   };
+  const dayKey = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Europe/Berlin" });
+  const dayLabel = (iso) => `${new Date(iso).toLocaleDateString("en-GB", { weekday: "short", timeZone: "Europe/Berlin" })} ${new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" })}`;
+  // The date is only written when a time is not on the day the trip starts.
+  const timeOn = (iso, tripStart) => `${dayKey(iso) === dayKey(tripStart) ? "" : `${dayLabel(iso)} `}${time(iso)}`;
   const km = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
-  const isTransit = (leg) => !["walk", "bike", "car", "other"].includes(leg.category); // "other": an edited leg (taxi, pickup, ...)
+  const isTransit = (leg) => !["walk", "bike", "car", "other", "stay"].includes(leg.category); // "other": an edited leg (taxi, pickup, ...)
   const mins = (leg) => Math.round(leg.duration_s / 60);
+  const chipMins = (leg) => (mins(leg) >= 60 ? `${Math.floor(mins(leg) / 60)} h${mins(leg) % 60 ? ` ${mins(leg) % 60}` : ""}` : mins(leg) > 1 ? String(mins(leg)) : "");
   const shortWalk = (leg) => leg.category === "walk" && leg.duration_s < 120; // Google leaves these out
 
   function legColor(leg) {
@@ -199,6 +240,7 @@
     const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
     return lum > 0.6 ? "#000" : "#fff";
   }
+  const isCargo = (leg) => leg.category === "bike" && leg.bike_kind === "cargo_bike";
   const isStadtrad = (leg) => leg.category === "bike" && leg.bike_kind === "stadtrad";
   // Inner SVG (24x24) of a leg's mode icon. A StadtRAD ride is a bike inside a rounded square (a dock tile), clearly not the
   // own bike; an own bike that stays behind gets a small lock (only in the panel, which has the card colour for its halo).
@@ -209,12 +251,13 @@
         + `<g transform="translate(4.8,5.3) scale(.6)"><path d="${bike}"/></g>`;
     }
     const d = ICONS[leg.mode === "TAXI" ? "car" : ICON_OF[leg.category] || "train"];
-    if (!locked) return `<path d="${d}"/>`;
-    return `<path d="${d}"/><g transform="translate(11.5,11.5) scale(.55)"><path d="${ICONS.lock}" style="stroke:var(--card-background-color,#fff);stroke-width:3;paint-order:stroke"/></g>`;
+    const body = isCargo(leg) ? CARGO : `<path d="${d}"/>`;
+    if (!locked) return body;
+    return `${body}<g transform="translate(11.5,11.5) scale(.55)"><path d="${ICONS.lock}" style="stroke:var(--card-background-color,#fff);stroke-width:3;paint-order:stroke"/></g>`;
   }
   function icon(leg, locked) {
     const svg = svgFrom(glyph(leg, locked));
-    svg.dataset.icon = locked ? "bike-locked" : isStadtrad(leg) ? "stadtrad" : leg.category === "bike" ? "bike" : leg.category;
+    svg.dataset.icon = isCargo(leg) ? (locked ? "cargo-bike-locked" : "cargo-bike") : locked ? "bike-locked" : isStadtrad(leg) ? "stadtrad" : leg.category === "bike" ? "bike" : leg.category;
     return svg;
   }
   function svgFrom(markup) {
@@ -292,7 +335,8 @@
   const PIN = "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z";
   const pinUrl = (color) => `data:image/svg+xml,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24"><path d="${PIN}" fill="${color}" stroke="#fff" stroke-width="1"/></svg>`)}`;
-  const PIN_COLOR = { start: "#2e9e5b", end: "#d32f2f" };
+  const PIN_COLOR = { start: "#2e9e5b", end: "#d32f2f", via: "#f9a825" };
+  const pinColor = (kind) => PIN_COLOR[kind] || PIN_COLOR.via; // stops have their own kinds
   // The one leg that counts in a single-leg journey gets a label on the map: its colour, the white mode icon.
   const countedLegs = (opt) => opt.legs.filter((l) => !shortWalk(l));
   function labelIcon(leg) {
@@ -338,6 +382,8 @@
     const trips = L.featureGroup().addTo(map);
     const picks = L.layerGroup().addTo(map); // start and destination chosen on the map
     const pins = {};
+    let pickFn = null;
+    map.on("click", (e) => { if (pickFn) pickFn(e.latlng.lat, e.latlng.lng); });
     // The panel container may get its size after mount.
     setTimeout(() => map.invalidateSize(), 0);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
@@ -346,17 +392,16 @@
     return {
       map,
       clear() { trips.clearLayers(); },
-      onMapClick(fn) { map.on("click", (e) => fn(e.latlng.lat, e.latlng.lng)); },
-      popup(lat, lon, el) { L.popup().setLatLng([lat, lon]).setContent(el).openOn(map); },
-      closePopup() { map.closePopup(); },
+      // While picking, a click on the map, a route or an endpoint marker sets the point (fn); otherwise map clicks do nothing.
+      setPick(fn) { pickFn = fn; },
       setPin(kind, lat, lon) {
         if (pins[kind]) picks.removeLayer(pins[kind]);
         pins[kind] = L.marker([lat, lon], { interactive: false, hmPin: kind,
-          icon: L.icon({ iconUrl: pinUrl(PIN_COLOR[kind]), iconSize: [28, 28], iconAnchor: [14, 28] }) }).addTo(picks);
+          icon: L.icon({ iconUrl: pinUrl(pinColor(kind)), iconSize: [28, 28], iconAnchor: [14, 28] }) }).addTo(picks);
       },
       clearPin(kind) { if (pins[kind]) { picks.removeLayer(pins[kind]); delete pins[kind]; } },
       pin(lat, lon, title, text) {
-        L.marker([lat, lon], { title }).bindPopup(text).addTo(trips);
+        L.marker([lat, lon], { title }).bindPopup(text).on("click", (e) => { if (pickFn) { map.closePopup(); pickFn(e.latlng.lat, e.latlng.lng); } }).addTo(trips);
       },
       // Starts a new option; its lines are added with line() and styled together.
       option() {
@@ -368,7 +413,7 @@
         const l = L.polyline(pts, { color: GREY, weight: 4, opacity: 0.9, lineCap: "round", lineJoin: "round", dashArray: dotted ? "1 9" : null,
           bubblingMouseEvents: false }); // a click on a route selects it, it is not a click on the map
         l.hmColor = color; l.hmDotted = dotted;
-        l.bindTooltip(tip).on("click", () => pick(opt));
+        l.bindTooltip(tip).on("click", (e) => (pickFn ? pickFn(e.latlng.lat, e.latlng.lng) : pick(opt)));
         l.addTo(groups[opt]);
       },
       // Transfer markers (white dot, mode-change bubble, label) are only drawn while their option is selected.
@@ -411,8 +456,12 @@
     const optionLines = [];
     const specs = [], live = []; // transfer marker specs and the markers on the map, per option
     const ll = (lat, lon) => ({ lat, lng: lon });
+    let pickFn = null;
+    map.addListener("click", (e) => { if (pickFn) pickFn(e.latLng.lat(), e.latLng.lng()); });
+    const pickAt = (e) => { if (pickFn && e && e.latLng) { pickFn(e.latLng.lat(), e.latLng.lng()); return true; } return false; };
     // Strings become text nodes: InfoWindow would parse a string as HTML.
     const popup = (overlay, content, atClick) => overlay.addListener("click", (e) => {
+      if (pickAt(e)) return;
       info.setContent(typeof content === "string" ? document.createTextNode(content) : content);
       if (atClick) { info.setPosition(e.latLng); info.open({ map }); } else info.open({ map, anchor: overlay });
     });
@@ -438,13 +487,11 @@
         for (const o of items) o.setMap(null);
         items.length = 0;
       },
-      onMapClick(fn) { map.addListener("click", (e) => fn(e.latLng.lat(), e.latLng.lng())); },
-      popup(lat, lon, el) { info.setContent(el); info.setPosition(ll(lat, lon)); info.open({ map }); },
-      closePopup() { info.close(); },
+      setPick(fn) { pickFn = fn; if (map.setOptions) map.setOptions({ draggableCursor: fn ? "crosshair" : null }); },
       setPin(kind, lat, lon) {
         if (pins[kind]) pins[kind].setMap(null);
         pins[kind] = new gm.Marker({ position: ll(lat, lon), hmPin: kind,
-          icon: { url: pinUrl(PIN_COLOR[kind]), scaledSize: new gm.Size(28, 28), anchor: new gm.Point(14, 28) } });
+          icon: { url: pinUrl(pinColor(kind)), scaledSize: new gm.Size(28, 28), anchor: new gm.Point(14, 28) } });
         pins[kind].setMap(map);
       },
       clearPin(kind) { if (pins[kind]) { pins[kind].setMap(null); delete pins[kind]; } },
@@ -458,6 +505,7 @@
         l.hmDotted = dotted; l.hmColor = color; l.hmOn = false;
         // A grey route selects its option; the selected one shows its description.
         l.addListener("click", (e) => {
+          if (pickAt(e)) return;
           if (!l.hmOn) { pick(opt); return; }
           info.setContent(document.createTextNode(tip)); info.setPosition(e.latLng); info.open({ map });
         });
@@ -498,11 +546,118 @@
     try { return JSON.parse(localStorage.getItem(FORM_KEY)) || {}; } catch (e) { return {}; } // storage may be blocked
   }
 
+  const setAttrs = (el, attrs) => { for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
+  const newToken = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random()}`.replace(/\D/g, ""));
+  const SUGGEST_MIN = 3, SUGGEST_DELAY_MS = 300, MAX_STOPS = 2;
+
   // Trip form: persistent (the option list is redrawn, the form is not). planTrip(service_data) returns the service response.
-  function tripForm(planTrip, clearPin) {
+  // map: {setPin, clearPin}; suggest(q, token) returns [{label, secondary, value}]; startPick(kind) enters pick mode on the map.
+  function tripForm(planTrip, map, suggest, startPick) {
     const saved = loadSaved();
-    const from = h("input", { type: "text", name: "origin", placeholder: "Home", value: saved.origin || "", autocomplete: "off" });
-    const to = h("input", { type: "text", name: "destination", required: true, value: saved.destination || "", autocomplete: "off" });
+    const fields = saved.fields || {};
+    const legacy = (v) => (typeof v === "string" ? { t: v, v: null } : null);
+    const restore = (f, r) => { if (r && typeof r.t === "string") { f.input.value = r.t; f.coords = r.v || null; } };
+
+    // One place field: input, pin button (choose on map) and the typeahead list.
+    let stopSeq = 0;
+    function makeField(kind, label, what, attrs) {
+      const f = { kind, what, coords: null, pinned: false, token: null, seq: 0, items: [], active: -1, timer: null };
+      const input = f.input = setAttrs(h("input", { type: "text", autocomplete: "off", ...attrs }),
+        { role: "combobox", "aria-autocomplete": "list", "aria-label": label });
+      const pin = setAttrs(h("button", { type: "button", class: "pin-btn", title: "Choose on map" }, svgIcon(PIN)), { "aria-label": "Choose on map" });
+      const box = setAttrs(h("div", { class: "sugg", hidden: true }), { role: "listbox" });
+      const close = () => { box.hidden = true; box.replaceChildren(); f.items = []; f.active = -1; };
+      const paint = () => box.replaceChildren(...f.items.map((it, i) => {
+        const row = setAttrs(h("div", { class: `sugg-item${i === f.active ? " on" : ""}` }, h("span", { class: "s-main" }, it.label),
+          it.secondary ? h("span", { class: "s-sec" }, it.secondary) : null), { role: "option" });
+        row.addEventListener("mousedown", (e) => { e.preventDefault(); choose(i); }); // before the input loses focus
+        return row;
+      }));
+      function choose(i) {
+        const it = f.items[i];
+        if (!it) return;
+        f.seq++; input.value = it.label; f.committed = it.label; f.coords = it.value; f.pinned = false;
+        map.clearPin(f.kind);
+        close(); save();
+      }
+      f.close = close;
+      input.addEventListener("focus", () => { f.token = newToken(); }); // one session per focus
+      input.addEventListener("input", () => {
+        f.coords = null; f.pinned = false; map.clearPin(f.kind); // typing replaces a chosen value
+        f.seq++; clearTimeout(f.timer);
+        const q = input.value.trim();
+        if (!suggest || q.length < SUGGEST_MIN) { close(); return; }
+        f.timer = setTimeout(async () => {
+          const mine = ++f.seq;
+          let items = [];
+          try { items = (await suggest(q, f.token ||= newToken())) || []; } catch (e) { items = []; }
+          if (mine !== f.seq) return; // a newer keystroke or a chosen item wins
+          f.items = items.slice(0, 5); f.active = -1; box.hidden = !f.items.length; paint();
+        }, SUGGEST_DELAY_MS);
+      });
+      input.addEventListener("keydown", (e) => {
+        const open = !box.hidden && f.items.length;
+        if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); close(); return; }
+        if (!open) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          f.active = (f.active + (e.key === "ArrowDown" ? 1 : -1) + f.items.length) % f.items.length;
+          paint();
+        } else if (e.key === "Enter" && f.active >= 0) { e.preventDefault(); choose(f.active); }
+      });
+      input.addEventListener("blur", close);
+      pin.addEventListener("click", () => { close(); startPick(f.kind); });
+      f.el = h("div", { class: "fld" }, h("span", { class: "lbl" }, label), h("div", { class: "inp" }, input, pin, box));
+      return f;
+    }
+    const from = makeField("start", "From", "start", { name: "origin", placeholder: "Home" });
+    const to = makeField("end", "To", "destination", { name: "destination", required: true });
+    restore(from, fields.origin || legacy(saved.origin)); restore(to, fields.destination || legacy(saved.destination));
+    const val = (f) => f.coords || f.input.value.trim();
+    from.committed = from.input.value; to.committed = to.input.value;
+
+    // Up to two stops between From and To, each with the same typeahead, pin button and a stay time.
+    const stops = [];
+    const stopsBox = h("div", { class: "stops" });
+    const addStop = h("button", { type: "button", class: "add-stop", textContent: "+ Add stop" });
+    function paintStops() {
+      stopsBox.replaceChildren(...stops.map((st) => st.el));
+      addStop.hidden = stops.length >= MAX_STOPS;
+    }
+    function newStop(r) {
+      if (stops.length >= MAX_STOPS) return null;
+      const f = makeField(`via${++stopSeq}`, "Stop", "stop", { name: "stop" });
+      f.committed = "";
+      const stay = setAttrs(h("input", { type: "number", class: "stay", min: 0, max: 1440, value: String((r && r.stay) || 0) }), { "aria-label": "Stay in minutes", title: "Stay in minutes" });
+      stay.addEventListener("input", () => save());
+      const rm = setAttrs(h("button", { type: "button", class: "stop-remove", title: "Remove stop", textContent: "×" }), { "aria-label": "Remove stop" });
+      const st = { f, stay, el: h("div", { class: "stop-row" }, f.el, h("div", { class: "stop-extra" }, h("label", {}, "Stay ", stay, " min"), rm)) };
+      rm.addEventListener("click", () => { map.clearPin(f.kind); stops.splice(stops.indexOf(st), 1); paintStops(); save(); });
+      restore(f, r); f.committed = f.input.value;
+      stops.push(st);
+      return st;
+    }
+    addStop.addEventListener("click", () => { newStop(); paintStops(); save(); });
+    for (const r of Array.isArray(fields.stops) ? fields.stops.slice(0, MAX_STOPS) : []) newStop(r);
+    paintStops();
+
+    // Swap start and destination (the stops run the other way too): text, sent values and the pins trade places.
+    const snap = (f, stay) => ({ text: f.input.value, coords: f.coords, pinned: f.pinned, stay });
+    function apply(f, sn, st) {
+      f.close(); f.input.value = sn.text; f.coords = sn.coords; f.pinned = sn.pinned;
+      if (st) st.stay.value = sn.stay;
+      map.clearPin(f.kind);
+      if (f.pinned && f.coords) { const [la, lo] = f.coords.split(",").map(Number); map.setPin(f.kind, la, lo); }
+    }
+    const swap = setAttrs(h("button", { type: "button", class: "swap", title: "Swap start and destination" }, svgIcon(ICONS.swap)), { "aria-label": "Swap start and destination" });
+    swap.addEventListener("click", () => {
+      const sa = snap(from), sb = snap(to);
+      const ss = stops.map((st) => snap(st.f, st.stay.value));
+      apply(from, sb); apply(to, sa);
+      stops.forEach((st, i) => apply(st.f, ss[stops.length - 1 - i], st));
+      save();
+    });
+
     const when = h("input", { type: "datetime-local", name: "when", required: true,
       value: saved.when && saved.when >= nextFive() ? saved.when : nextFive() });
     // Fallback when no party_members are configured.
@@ -512,9 +667,6 @@
     const hint = h("div", { class: "party-hint", hidden: true }, "Select at least one adult");
     let members = [];
     const chosen = new Set(Array.isArray(saved.party) ? saved.party : []);
-    // A point picked on the map shows as "Map point" but sends its coordinates; typing replaces it.
-    const point = (input, pinKind) => input.addEventListener("input", () => { if (input.hmCoords) { input.hmCoords = null; clearPin(pinKind); } });
-    point(from, "start"); point(to, "end");
     const returnAt = h("input", { type: "datetime-local", name: "return_leave_at", value: saved.return_leave_at || "" });
     let arriveBy = !!saved.arrive_by;
     const depart = h("button", { type: "button", textContent: "Depart" });
@@ -564,37 +716,67 @@
     const notes = h("div", { class: "trip-notes" });
     const lab = (text, input) => h("label", {}, text, input);
 
-    function save() {
+    function store() {
+      const one = (f) => ({ t: f.input.value, v: f.coords });
       try {
-        localStorage.setItem(FORM_KEY, JSON.stringify({ origin: from.hmCoords || from.value, destination: to.hmCoords || to.value, when: when.value,
+        localStorage.setItem(FORM_KEY, JSON.stringify({ fields: { origin: one(from), destination: one(to),
+          stops: stops.map((st) => ({ ...one(st.f), stay: Number(st.stay.value) || 0 })) }, when: when.value,
           arrive_by: arriveBy, profile: profile.value, party: [...chosen], return_leave_at: returnAt.value }));
       } catch (e) { /* storage may be blocked */ }
     }
+    // Once a plan is shown, any change to the query plans again after a pause; a newer request supersedes an older one.
+    let hasPlan = false, replanTimer = null, seq = 0, onReplan = () => {};
+    const REPLAN_DELAY_MS = 600;
+    function save() {
+      store();
+      clearTimeout(replanTimer);
+      if (hasPlan) replanTimer = setTimeout(() => run(true), REPLAN_DELAY_MS);
+    }
 
     const form = h("form", { class: "trip" },
-      h("div", { class: "row" }, lab("From", from), lab("To", to)),
+      from.el, h("div", { class: "swaprow" }, swap), stopsBox, to.el, h("div", { class: "addrow" }, addStop),
       h("div", { class: "seg" }, depart, arrive),
       lab("Date and time", when), partyBox, hint,
       lab("Return trip: leave at", returnAt), go, err, notes);
-    form.addEventListener("input", save);
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!to.value.trim()) return;
-      save();
-      const data = { destination: to.hmCoords || to.value.trim(), when: serviceTime(when.value), arrive_by: arriveBy };
+    // Place fields do not replan while typing (a half-typed place costs geocoding calls): only a chosen suggestion, a picked map
+    // point, swap, or a committed (Enter or blur) text that changed since the last plan does.
+    const placeField = (target) => [from, to, ...stops.map((st) => st.f)].find((f) => f.input === target);
+    form.addEventListener("input", (e) => { if (placeField(e.target)) store(); else save(); });
+    form.addEventListener("change", (e) => {
+      const f = placeField(e.target);
+      if (f && f.input.value === f.committed) store(); else save();
+    });
+    function serviceData(auto) {
+      if (!val(to) || (auto && noAdult())) return null; // an empty From means home
+      const data = { destination: val(to), when: serviceTime(when.value), arrive_by: arriveBy };
       if (members.length) data.party = members.map((m) => m.name).filter((n) => chosen.has(n)); else data.profile = profile.value;
-      if (from.hmCoords || from.value.trim()) data.origin = from.hmCoords || from.value.trim();
+      if (val(from)) data.origin = val(from);
+      const via = stops.filter((st) => val(st.f));
+      if (via.length) { data.via = via.map((st) => val(st.f)); data.stay_min = via.map((st) => Number(st.stay.value) || 0); }
       if (returnAt.value) data.return_leave_at = serviceTime(returnAt.value);
-      busy = true; syncGo(); go.textContent = "Planning...";
+      return data;
+    }
+    async function run(auto) {
+      const data = serviceData(auto);
+      if (!data) return;
+      for (const f of [from, to, ...stops.map((st) => st.f)]) f.committed = f.input.value;
+      const mine = ++seq;
+      if (auto) onReplan(true); else { busy = true; syncGo(); go.textContent = "Planning..."; }
       err.textContent = "";
       try {
         const res = await planTrip(data);
-        notes.replaceChildren(...(res.notes || []).map((n) => h("div", {}, n)));
+        if (mine === seq) notes.replaceChildren(...((res && res.notes) || []).map((n) => h("div", {}, n)));
       } catch (ex) {
-        err.textContent = (ex && ex.message) || String(ex); // the inputs stay as they are
+        if (mine === seq) err.textContent = (ex && ex.message) || String(ex); // the inputs stay as they are
       } finally {
-        busy = false; syncGo(); go.textContent = "Plan";
+        if (mine === seq) { busy = false; syncGo(); go.textContent = "Plan"; onReplan(false); }
       }
+    }
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      clearTimeout(replanTimer);
+      store();
+      run(false);
     });
 
     // On a phone the form folds away once a plan is shown.
@@ -602,13 +784,19 @@
     return {
       el: details,
       setMembers,
+      // A point picked on the map shows as "Map point" but sends its coordinates; typing replaces it.
       setPoint(kind, lat, lon) {
-        const input = kind === "start" ? from : to;
-        input.hmCoords = `${lat.toFixed(5)},${lon.toFixed(5)}`;
-        input.value = "Map point";
+        const f = [from, to, ...stops.map((st) => st.f)].find((x) => x.kind === kind);
+        if (!f) return false;
+        f.coords = `${lat.toFixed(5)},${lon.toFixed(5)}`; f.pinned = true;
+        f.input.value = "Map point";
         save();
+        return true;
       },
+      whatIs(kind) { return ([from, to, ...stops.map((st) => st.f)].find((x) => x.kind === kind) || {}).what || "point"; },
+      onReplan(fn) { onReplan = fn; },
       show(plan) {
+        hasPlan = !!plan;
         details.open = !(plan && matchMedia("(max-width: 800px)").matches);
         notes.replaceChildren(...((plan && plan.notes) || []).map((n) => h("div", {}, n)));
       },
@@ -621,14 +809,18 @@
     host.append(h("style", {}, CSS));
     const mapEl = h("div", { class: "map" });
     const side = h("div", { class: "side" });
-    const trip = opts.planTrip ? tripForm(opts.planTrip, (kind) => view.clearPin(kind)) : null;
+    let startPick = () => {};
+    const trip = opts.planTrip ? tripForm(opts.planTrip, { setPin: (k, a, o) => view.setPin(k, a, o), clearPin: (k) => view.clearPin(k) },
+      opts.suggest, (kind) => startPick(kind)) : null;
     if (trip) trip.setMembers([], null); // the select until map data says otherwise
     const list = h("div", {});
     const savedBox = opts.listSaved ? h("details", { class: "saved" }, h("summary", {}, "Saved")) : null;
     const savedList = h("div", {});
     if (savedBox) savedBox.append(savedList);
     side.append(...(trip ? [trip.el] : []), ...(savedBox ? [savedBox] : []), list);
-    host.append(h("div", { class: opts.dark ? "hm dark" : "hm" }, mapEl, side));
+    const banner = h("div", { class: "pick-banner", hidden: true }, h("span", { class: "pb-text" }),
+      h("button", { type: "button", class: "pick-cancel", textContent: "Cancel" }));
+    host.append(h("div", { class: opts.dark ? "hm dark" : "hm" }, mapEl, banner, side));
 
     // Width the floating panel covers; 0 when it is stacked below the map on narrow screens.
     const rightPad = () => (getComputedStyle(side).position === "absolute" ? side.offsetWidth + 12 : 0);
@@ -639,6 +831,8 @@
     const cardPaint = new Map(); // option id -> repaint of its card
     const booked = new Map(); // proposal id -> text of the booking made here
     let currentPlan = null, planSig = "";
+    const spinner = h("span", { class: "spinner", hidden: true, title: "Planning" });
+    if (trip) trip.onReplan((on) => { spinner.hidden = !on; });
     let freshOpen = false; // the next update() shows a plan opened from the saved list: take its selection
     let editing = null; // {id, a, b, form, mode, label, minutes, err, busy}: the option whose legs are being edited
     const effective = (raw) => {
@@ -651,14 +845,24 @@
       drawPlan(currentPlan);
       (currentPlan.options || []).forEach((_, j) => view.style(j, j === selected));
     }
-    // Start/destination chosen by clicking the map.
+    // Start, destination or a stop chosen on the map: only after its pin button was pressed (Esc or Cancel leaves).
+    let picking = null;
+    function endPick() {
+      picking = null; banner.hidden = true; mapEl.classList.remove("picking"); view.setPick(null);
+    }
     if (trip) {
-      view.onMapClick((lat, lon) => {
-        const set = (kind) => { trip.setPoint(kind, lat, lon); view.setPin(kind, lat, lon); view.closePopup(); };
-        view.popup(lat, lon, h("div", { class: "pick" },
-          h("button", { type: "button", class: "pick-start", textContent: "Start here", onclick: () => set("start") }),
-          h("button", { type: "button", class: "pick-end", textContent: "Destination here", onclick: () => set("end") })));
-      });
+      startPick = (kind) => {
+        picking = kind;
+        banner.firstChild.textContent = `Click the map to set the ${trip.whatIs(kind)}`;
+        banner.hidden = false; mapEl.classList.add("picking");
+        view.setPick((lat, lon) => {
+          const k = picking;
+          endPick();
+          if (trip.setPoint(k, lat, lon)) view.setPin(k, lat, lon);
+        });
+      };
+      banner.querySelector("button").addEventListener("click", endPick);
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && picking) endPick(); });
     }
 
     // Clicking the selected card again folds it; any other click selects and unfolds.
@@ -686,8 +890,10 @@
         const fate = bikeFate(opt);
         let prev = null; // previous leg that counts (short walks do not)
         opt.legs.forEach((leg, k) => {
-          view.line(g, legLine(leg), legColor(leg), leg.category === "walk",
-            `${leg.line || leg.category}: ${leg.from_place.name} to ${leg.to_place.name}`, pick);
+          if (leg.category !== "stay") { // a stay is a point, not a route
+            view.line(g, legLine(leg), legColor(leg), leg.category === "walk",
+              `${leg.line || leg.category}: ${leg.from_place.name} to ${leg.to_place.name}`, pick);
+          }
           const f = fate.get(leg);
           const change = prev && !shortWalk(leg) && prev.category !== leg.category ? changeIcon(prev, leg, f && !f.comes) : null;
           if (k > 0) view.junction(g, leg.from_place.lat, leg.from_place.lon, change);
@@ -755,10 +961,11 @@
       let first = true;
       for (const leg of opt.legs) {
         if (shortWalk(leg)) continue;
+        if (leg.category === "stay" && leg.duration_s < 60) continue; // a stop without a stay has no chip
         if (!first) row.append(h("span", { class: "sep" }, "›"));
         first = false;
         const chip = isTransit(leg) ? badge(leg)
-          : h("span", { class: `chip ${leg.category}` }, icon(leg, locked.has(leg)), mins(leg) > 1 ? String(mins(leg)) : "");
+          : h("span", { class: `chip ${leg.category}` }, icon(leg, locked.has(leg)), chipMins(leg));
         if (fate.has(leg) && fate.get(leg).comes) chip.title = bikeText(fate.get(leg));
         if (locked.has(leg)) chip.title = bikeText(locked.get(leg)); // tooltip only, the icon says it
         if (isStadtrad(leg)) chip.title = "StadtRAD";
@@ -783,11 +990,12 @@
         if (shortWalk(leg)) return;
         const to = `to ${leg.to_place.name}`;
         // One row per leg: icon, text (cut with an ellipsis when long), duration. The title keeps the full text.
-        const [main, took] = isTransit(leg) ? [to, `${mins(leg)} min`]
-          : leg.edited ? [editedName(leg), `${mins(leg)} min`]
-          : leg.category === "walk" ? [`Walk ${km(leg.distance_m)}`, `${mins(leg)} min`]
-          : isStadtrad(leg) ? [`StadtRAD ${leg.from_place.name} → ${leg.to_place.name}`, `${mins(leg)} min`] // both docks; distance in the tooltip
-          : [`${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to}`, `${mins(leg)} min`];
+        const [main, took] = isTransit(leg) ? [to, `${dur(leg.duration_s)}`]
+          : leg.category === "stay" ? [`Stop at ${leg.from_place.name}`, leg.duration_s >= 60 ? dur(leg.duration_s) : ""]
+          : leg.edited ? [editedName(leg), `${dur(leg.duration_s)}`]
+          : leg.category === "walk" ? [`Walk ${km(leg.distance_m)}`, `${dur(leg.duration_s)}`]
+          : isStadtrad(leg) ? [`StadtRAD ${leg.from_place.name} → ${leg.to_place.name}`, `${dur(leg.duration_s)}`] // both docks; distance in the tooltip
+          : [`${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to}`, `${dur(leg.duration_s)}`];
         const mark = isTransit(leg) ? badge(leg)
           : h("span", { class: `chip ${leg.category}`, title: locked.has(leg) ? bikeText(locked.get(leg)) : "" }, icon(leg, locked.has(leg)));
         ul.append(h("li", {},
@@ -825,15 +1033,17 @@
         let what;
         if (isTransit(leg)) {
           const n = leg.stops != null ? `${leg.stops} stop${leg.stops === 1 ? "" : "s"} · ` : "";
-          what = [badge(leg), leg.headsign ? ` → ${leg.headsign}` : "", h("div", { class: "note" }, `${n}${mins(leg)} min`)];
+          what = [badge(leg), leg.headsign ? ` → ${leg.headsign}` : "", h("div", { class: "note" }, `${n}${dur(leg.duration_s)}`)];
+        } else if (leg.category === "stay") {
+          what = [`Stop at ${leg.from_place.name}${leg.duration_s >= 60 ? ` · ${dur(leg.duration_s)}` : ""}`];
         } else if (leg.edited) {
-          what = [`${editedName(leg)} · ${mins(leg)} min `, h("span", { class: "pencil" }, svgIcon(PENCIL))];
+          what = [`${editedName(leg)} · ${dur(leg.duration_s)} `, h("span", { class: "pencil" }, svgIcon(PENCIL))];
         } else {
           const label = leg.category === "walk" ? "Walk" : leg.category === "car" ? "Drive" : bikeName(leg);
-          what = [isStadtrad(leg) ? `StadtRAD ${leg.from_place.name} → ${leg.to_place.name} · ${mins(leg)} min` : `${label} ${km(leg.distance_m)} · ${mins(leg)} min`];
+          what = [isStadtrad(leg) ? `StadtRAD ${leg.from_place.name} → ${leg.to_place.name} · ${dur(leg.duration_s)}` : `${label} ${km(leg.distance_m)} · ${dur(leg.duration_s)}`];
         }
-        if (locked.has(leg) || isStadtrad(leg)) { // the ride's own icon in the timeline too
-          what.unshift(h("span", { class: "modeicon", title: locked.has(leg) ? bikeText(locked.get(leg)) : "StadtRAD" }, icon(leg, locked.has(leg))), " ");
+        if (locked.has(leg) || isStadtrad(leg) || isCargo(leg) || leg.category === "stay") { // the ride's own icon in the timeline too
+          what.unshift(h("span", { class: "modeicon", title: locked.has(leg) ? bikeText(locked.get(leg)) : isStadtrad(leg) ? "StadtRAD" : "" }, icon(leg, locked.has(leg))), " ");
         }
         if (idx === opt.hmPick) what.push(modePick(opt));
         if (fate.has(leg)) what.unshift(bikeNote(fate.get(leg)));
@@ -849,7 +1059,7 @@
 
     function drawList(data) {
       list.replaceChildren();
-      const head = h("div", { class: "list-head" }, h("h2", {}, "Trip options"));
+      const head = h("div", { class: "list-head" }, h("h2", {}, "Trip options"), spinner);
       list.append(head);
       if (opts.notice) list.append(h("div", { class: "err" }, opts.notice));
       const errs = Object.entries(data.errors || {}).filter(([, v]) => v);
@@ -859,7 +1069,6 @@
         list.append(h("div", { class: "meta" }, trip ? "No trip planned yet." : "No trip planned yet. Ask Claude to plan a trip."));
         return;
       }
-      if (opts.savePlan) head.append(saveButton(plan));
       list.append(h("div", { class: "meta" },
         `${plan.origin.name} to ${plan.destination.name}` + (plan.party ? ` (${plan.party.join(", ")})` : plan.profile ? ` (${plan.profile})` : "")));
       if (!trip) for (const n of plan.notes || []) list.append(h("div", { class: "meta" }, n)); // the form shows them otherwise
@@ -875,12 +1084,12 @@
             chipRow(opt),
             h("div", { class: "from" }, fromLine(opt),
               opt.bike_parking && opt.bike_parking.bookable_daily ? h("span", { class: "pbadge", title: "Secured bike parking, bookable daily" }, "P") : null),
-            opt.strategy === "car_share" && plan.cambio_return_at ? h("div", { class: "from booking" }, `Cambio booking until ${time(plan.cambio_return_at)}`) : null,
+            opt.strategy === "car_share" && plan.cambio_return_at ? h("div", { class: "from booking" }, `Cambio booking until ${timeOn(plan.cambio_return_at, opt.start)}`) : null,
             book,
             legList(opt),
             (opt.violations || []).map((r) => h("span", { class: "badge v" }, r.message)),
             (opt.warnings || []).map((r) => h("span", { class: "badge w" }, r.message)),
-            h("div", { class: "detail" }, stepList(opt), editUi(raw)),
+            h("div", { class: "detail" }, stepList(opt), editUi(raw), saveTrip(raw, plan)),
             fb].flat().filter((x) => x != null)); // replaceChildren would print null and arrays as text
         };
         cardPaint.set(raw.id, paint);
@@ -890,31 +1099,40 @@
       });
     }
 
-    // Save the plan with the selected option; an opened saved plan is overwritten under its own id.
-    function saveButton(plan) {
-      const b = h("button", { type: "button", class: "save-plan", textContent: "Save" });
+    // Save this one trip (the option and its query); an opened saved trip is overwritten under its own id.
+    function saveTrip(raw, plan) {
+      if (!opts.savePlan) return null;
+      const b = h("button", { type: "button", class: "save-plan", textContent: "Save trip" });
       const err = h("div", { class: "fb-err" });
-      b.addEventListener("click", async () => {
+      b.addEventListener("click", async (e) => {
+        e.stopPropagation();
         if (b.disabled) return;
         b.disabled = true; err.textContent = "";
-        const o = selected != null ? planOptions[selected] : null;
         try {
-          await opts.savePlan({ ...(o ? { option_id: o.id } : {}), ...(plan.saved_id ? { id: plan.saved_id } : {}) });
+          await opts.savePlan({ option_id: raw.id, ...(plan.saved_id ? { id: plan.saved_id } : {}) });
           b.textContent = "Saved";
-          setTimeout(() => { b.textContent = "Save"; }, 1500);
+          setTimeout(() => { b.textContent = "Save trip"; }, 1500);
           if (savedBox && savedBox.open) refreshSaved();
-        } catch (x) { err.textContent = (x && x.message) || String(x); head_err(err); }
+        } catch (x) { err.textContent = (x && x.message) || String(x); }
         finally { b.disabled = false; }
       });
-      return b;
+      return h("div", { class: "save-row" }, b, err);
     }
-    function head_err(err) { if (!err.isConnected) list.querySelector(".list-head").after(err); }
 
     // Saved plans: collapsed under the form, loaded when it is opened.
     async function refreshSaved() {
       let plans;
       try { plans = await opts.listSaved(); } catch (x) { savedList.replaceChildren(h("div", { class: "fb-err" }, (x && x.message) || String(x))); return; }
       savedList.replaceChildren(...plans.map(savedItem));
+    }
+    // Ask Claude to put a saved trip in the calendar; the invitee is the first other adult of the configured party.
+    let partyMembers = [];
+    function calendarUrl(rec) {
+      const me = (opts.userName || "").trim().split(/\s+/)[0].toLowerCase();
+      const other = partyMembers.find((m) => m.kind === "adult" && m.name.toLowerCase() !== me);
+      const prompt = `Add my saved Hamburg Mobility trip ${rec.id} (${rec.name}) to my Google Calendar: travel there with a 15 min buffer, the stay at the destination, and the trip back.`
+        + `${other ? ` Invite ${other.name}.` : ""} Show me the events before creating them.`;
+      return `https://claude.ai/new?q=${encodeURIComponent(prompt)}`;
     }
     function savedItem(rec) {
       const item = h("div", { class: "saved-item" });
@@ -926,7 +1144,7 @@
         if (shortWalk(leg)) continue;
         if (!firstChip) chips.append(h("span", { class: "sep" }, "›"));
         firstChip = false;
-        chips.append(isTransit(leg) ? badge(leg) : h("span", { class: `chip ${leg.category}` }, icon(leg, false), mins(leg) > 1 ? String(mins(leg)) : ""));
+        chips.append(isTransit(leg) ? badge(leg) : h("span", { class: `chip ${leg.category}` }, icon(leg, false), chipMins(leg)));
       }
       const actions = h("div", { class: "fb-actions" });
       const run = async (fn) => { try { await fn(); } catch (x) { err.textContent = (x && x.message) || String(x); paint(); } };
@@ -935,6 +1153,7 @@
           freshOpen = true;
           try { await opts.openPlan({ id: rec.id }); } finally { freshOpen = false; }
         }) }),
+        h("button", { type: "button", class: "saved-calendar", textContent: "Add to calendar", onclick: () => window.open(calendarUrl(rec), "_blank", "noopener") }),
         h("button", { type: "button", class: "saved-delete", textContent: "Delete", onclick: () => { err.textContent = ""; ask(); } }));
       const ask = () => actions.replaceChildren(
         h("span", { class: "saved-ask" }, "Delete?"),
@@ -1015,8 +1234,7 @@
       const a = raw.availability || {};
       const box = h("div", { class: "book-row" });
       box.addEventListener("click", (e) => e.stopPropagation());
-      const today = dateShort(new Date().toISOString());
-      const span = (begin, end) => `${dateShort(begin) === today ? "" : `${dateShort(begin)} `}${time(begin)}–${time(end)}`;
+      const span = (begin, end) => `${timeOn(begin, raw.start)}–${timeOn(end, raw.start)}`;
       let busy = false;
       function show(error) {
         if (!a.checked) { box.replaceChildren(h("div", { class: "from" }, "Set a return time to book")); return; }
@@ -1024,7 +1242,7 @@
         if (booked.has(a.proposal_id)) { box.replaceChildren(h("div", { class: "booked" }, booked.get(a.proposal_id))); return; }
         const book = h("button", { type: "button", class: "book", textContent: "Book" });
         book.addEventListener("click", confirmStep);
-        box.replaceChildren(book, error ? h("div", { class: "book-err" }, error) : null);
+        box.replaceChildren(...[book, error ? h("div", { class: "book-err" }, error) : null].filter((x) => x != null)); // null would print as text
       }
       function confirmStep() {
         const yes = h("button", { type: "button", class: "confirm-book-yes danger", textContent: "Confirm booking" });
@@ -1055,6 +1273,7 @@
       select,
       update(data) {
         currentPlan = data.plan;
+        partyMembers = data.party_members || [];
         const sig = data.plan ? data.plan.options.map((o) => o.id).join("|") : "";
         if (sig !== planSig) { walkChoice.clear(); planSig = sig; }
         const keep = !freshOpen && selected != null && planOptions[selected] ? { id: planOptions[selected].id, open: !!list.querySelector(".opt.open") } : null;
