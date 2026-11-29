@@ -133,7 +133,17 @@
   .hm .trip .inp:focus-within .mag { display: block; }
   .hm .route { display: flex; align-items: stretch; margin-bottom: 0; }
   .hm .route .rcol { flex: 1; min-width: 0; }
-  .hm .rrow { display: grid; grid-template-columns: 28px minmax(0, 1fr); }
+  .hm .rrow { display: grid; grid-template-columns: 28px minmax(0, 1fr); position: relative; }
+  .hm .rcol.dnd .rrow { grid-template-columns: 20px 28px minmax(0, 1fr); }
+  .hm .drag-handle { display: none; align-self: center; width: 20px; min-width: 20px; height: 32px; min-height: 32px; padding: 0; margin: 0; border: 0; background: transparent;
+                     color: var(--secondary-text-color, #757575); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .hm .rcol.dnd .drag-handle { display: flex; align-items: center; justify-content: center; }
+  .hm .drag-handle svg { width: 14px; height: 18px; pointer-events: none; }
+  .hm .drag-handle:focus-visible { outline: 2px solid var(--c, #1e88e5); border-radius: 4px; }
+  .hm .rcol { position: relative; }
+  .hm .rcol .dragging { z-index: 5; position: relative; opacity: .95; background: var(--card-background-color, #fff); box-shadow: 0 4px 14px rgba(0,0,0,.45); border-radius: 8px; pointer-events: none; }
+  .hm .rcol .shifting { transition: transform .12s ease; }
+  .hm .drag-ph { position: absolute; left: 0; right: 0; border: 2px dashed var(--c, #1e88e5); border-radius: 8px; opacity: .55; pointer-events: none; box-sizing: border-box; }
   .hm .rail-cell { position: relative; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--secondary-text-color, #757575); }
   .hm .rail-cell svg { width: 20px; height: 20px; }
   .hm .rail-cell svg.rail-end { color: #d93025; }
@@ -156,13 +166,13 @@
   .hm .s-main { font-size: 14px; }
   .hm .s-sec { font-size: 12px; opacity: .7; }
   .hm .stop-extra { display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; margin: -2px 0 6px 28px; }
-  .hm .trip .stop-extra label { display: flex; align-items: center; gap: 4px; margin: 0; }
-  .hm .trip .stop-extra input.stay { width: 64px; min-height: 32px; margin: 0; padding: 0 6px; }
+  .hm .rcol.dnd ~ .swapcol, .hm .rcol.dnd .stop-extra { margin-left: 48px; }
   .hm .stop-remove { min-height: 32px; min-width: 32px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; }
   .hm .stop-remove svg { width: 22px; height: 22px; }
   .hm .add-stop, .hm .add-return { border: 0; background: transparent; color: var(--c, #1e88e5); min-height: 32px; padding: 0; font-size: 13px; display: flex; align-items: center; gap: 6px; }
   .hm .add-stop svg, .hm .add-return svg { width: 18px; height: 18px; }
   .hm .addrow { margin: 0 0 8px 28px; }
+  .hm .trip.dnd .addrow { margin-left: 48px; }
   .hm .zone-dot { width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
                   background: #5c7cfa; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); border: 2px solid #fff; box-sizing: border-box; }
   .hm .zone-dot.home { background: #e8710a; }
@@ -619,6 +629,7 @@
   const SWAP = '<path d="M8 19V6M4.5 9.5L8 6l3.5 3.5M16 5v13M12.5 14.5L16 18l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
   const CIRCLE_X = '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
   const CIRCLE_PLUS = '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5v9M7.5 12h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+  const GRIP = '<g fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g>';
   const RAIL = {
     start: '<circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2.4"/>',
     stop: '<circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2.4"/>',
@@ -716,30 +727,36 @@
     from.committed = from.input.value; to.committed = to.input.value;
 
     // A row of the route block: the rail marker (hollow circle, grey dot, red pin) with three dots to the row above, then the field.
-    function railRow(kind, el, dots) {
+    // The drag handle (six dots) sits left of the rail; it only shows when there is at least one stop.
+    function railRow(kind, el, dots, handle) {
       const cell = h("div", { class: "rail-cell" }, strokeIcon(RAIL[kind], `rail rail-${kind}`),
         dots ? h("span", { class: "rail-dots" }, h("span", { class: "d" }), h("span", { class: "d" }), h("span", { class: "d" })) : null);
-      return h("div", { class: "rrow" }, cell, el);
+      return h("div", { class: "rrow" }, handle, cell, el);
     }
-    // Up to two stops between From and To, each with the same typeahead, pin button and a stay time.
+    const makeHandle = () => {
+      const b = setAttrs(h("button", { type: "button", class: "drag-handle", title: "Drag to reorder (Alt+Up / Alt+Down)" }, strokeIcon(GRIP, "grip")), { "aria-label": "Reorder row" });
+      return b;
+    };
+    // Up to two stops between From and To, each with the same typeahead and pin button.
+    let formReady = false, stopWire = () => {};
     const stops = [];
     const stopsBox = h("div", { class: "stops" });
     const addStop = h("button", { type: "button", class: "add-stop" }, strokeIcon(CIRCLE_PLUS, "plus-icon"), "Add stop");
     function paintStops() {
       stopsBox.replaceChildren(...stops.map((st) => st.el));
       addStop.hidden = stops.length >= MAX_STOPS;
+      if (formReady) { rcol.classList.toggle("dnd", stops.length > 0); form.classList.toggle("dnd", stops.length > 0); }
     }
     function newStop(r) {
       if (stops.length >= MAX_STOPS) return null;
       const f = makeField(`via${++stopSeq}`, "Stop", "stop", { name: "stop", placeholder: "Stop" });
       f.committed = "";
-      const stay = setAttrs(h("input", { type: "number", class: "stay", min: 0, max: 1440, value: String((r && r.stay) || 0) }), { "aria-label": "Stay in minutes", title: "Stay in minutes" });
-      stay.addEventListener("input", () => save());
       const rm = setAttrs(h("button", { type: "button", class: "stop-remove", title: "Remove stop" }, strokeIcon(CIRCLE_X, "x-icon")), { "aria-label": "Remove stop" });
-      const st = { f, stay, el: h("div", { class: "stop-row" }, railRow("stop", f.el, true), h("div", { class: "stop-extra" }, h("label", {}, "Stay ", stay, " min"), rm)) };
+      const handle = makeHandle();
+      const st = { f, handle, el: h("div", { class: "stop-row" }, railRow("stop", f.el, true, handle), h("div", { class: "stop-extra" }, rm)) };
       rm.addEventListener("click", () => { map.clearPin(f.kind); stops.splice(stops.indexOf(st), 1); paintStops(); save(); });
       restore(f, r); f.committed = f.input.value;
-      stops.push(st);
+      stops.push(st); stopWire(st);
       return st;
     }
     addStop.addEventListener("click", () => { newStop(); paintStops(); save(); });
@@ -747,19 +764,18 @@
     paintStops();
 
     // Swap start and destination (the stops run the other way too): text, sent values and the pins trade places.
-    const snap = (f, stay) => ({ text: f.input.value, coords: f.coords, pinned: f.pinned, stay });
-    function apply(f, sn, st) {
-      f.close(); f.input.value = sn.text; f.coords = sn.coords; f.pinned = sn.pinned;
-      if (st) st.stay.value = sn.stay;
+    const snap = (f) => ({ text: f.input.value, coords: f.coords, pinned: f.pinned });
+    function apply(f, sn) {
+      f.close(); f.input.value = sn.text; f.coords = sn.coords; f.pinned = sn.pinned; f.committed = sn.text;
       map.clearPin(f.kind);
       if (f.pinned && f.coords) { const [la, lo] = f.coords.split(",").map(Number); map.setPin(f.kind, la, lo); }
     }
     const swap = setAttrs(h("button", { type: "button", class: "swap", title: "Swap start and destination" }, strokeIcon(SWAP, "swap-icon")), { "aria-label": "Swap start and destination" });
     swap.addEventListener("click", () => {
       const sa = snap(from), sb = snap(to);
-      const ss = stops.map((st) => snap(st.f, st.stay.value));
+      const ss = stops.map((st) => snap(st.f));
       apply(from, sb); apply(to, sa);
-      stops.forEach((st, i) => apply(st.f, ss[stops.length - 1 - i], st));
+      stops.forEach((st, i) => apply(st.f, ss[stops.length - 1 - i]));
       save();
     });
 
@@ -895,7 +911,7 @@
       const one = (f) => ({ t: f.input.value, v: f.coords });
       try {
         localStorage.setItem(FORM_KEY, JSON.stringify({ fields: { origin: one(from), destination: one(to),
-          stops: stops.map((st) => ({ ...one(st.f), stay: Number(st.stay.value) || 0 })) }, when: when.value,
+          stops: stops.map((st) => one(st.f)) }, when: when.value,
           arrive_by: arriveBy, profile: profile.value, party: [...chosen], ret: { on: retOn, arrive: retArrive, t: returnAt.value }, modes_off: [...modesOff] }));
       } catch (e) { /* storage may be blocked */ }
     }
@@ -924,14 +940,94 @@
     retRemove.addEventListener("click", () => { retOn = false; returnAt.value = ""; syncReturn(); save(); }); // one re-plan
     syncReturn();
 
+    const fromHandle = makeHandle(), toHandle = makeHandle();
+    const fromRow = railRow("start", from.el, false, fromHandle), toRow = railRow("end", to.el, true, toHandle);
+    const rcol = h("div", { class: "rcol" }, fromRow, stopsBox, toRow);
     const form = h("form", { class: "trip" },
       h("div", { class: "route" },
-        h("div", { class: "rcol" }, railRow("start", from.el, false), stopsBox, railRow("end", to.el, true)),
+        rcol,
         h("div", { class: "swapcol" }, swap)),
       h("div", { class: "addrow" }, addStop),
       h("div", { class: "seg" }, depart, arrive),
       lab("Date and time", when), addReturn, returnBox, partyBox, hint, modesWrap,
       go, err, notes);
+    formReady = true; paintStops();
+
+    // Reorder rows (From, stops, To) by dragging a handle (pointer events: mouse and touch) or Alt+Up / Alt+Down. The fields keep their
+    // position (and with it the rail marker and the map pin kind); their content moves. One drop is one change.
+    const rowFields = () => [from, ...stops.map((st) => st.f), to];
+    const rowEls = () => [fromRow, ...stops.map((st) => st.el), toRow];
+    const rowHandles = () => [fromHandle, ...stops.map((st) => st.handle), toHandle];
+    function moveRow(i, j) {
+      const fs = rowFields();
+      if (i === j || j < 0 || j >= fs.length) return false;
+      const sn = fs.map(snap);
+      sn.splice(j, 0, sn.splice(i, 1)[0]);
+      fs.forEach((f, k) => apply(f, sn[k]));
+      save();
+      return true;
+    }
+    let drag = null;
+    function endDrag(commit) {
+      if (!drag) return;
+      const d = drag; drag = null;
+      document.removeEventListener("pointermove", onDragMove, true); document.removeEventListener("pointerup", onDragUp, true);
+      document.removeEventListener("pointercancel", onDragCancel, true); document.removeEventListener("keydown", onDragKey, true);
+      d.ph.remove();
+      for (const el of d.els) { el.style.transform = ""; el.classList.remove("dragging", "shifting"); }
+      if (commit) moveRow(d.from, d.to);
+    }
+    const onDragUp = () => endDrag(true), onDragCancel = () => endDrag(false);
+    const onDragKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endDrag(false); } };
+    function onDragMove(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag, dy = e.clientY - d.y0;
+      // Target slot: how many of the other rows lie (by centre) above the dragged row's centre.
+      const centre = d.rects[d.from].top + d.rects[d.from].height / 2 + dy;
+      let to = 0;
+      d.rects.forEach((r, k) => { if (k !== d.from && r.top + r.height / 2 < centre) to++; });
+      d.to = to;
+      const order = d.rects.map((_, k) => k).filter((k) => k !== d.from);
+      order.splice(to, 0, d.from);
+      let top = d.rects[0].top;
+      order.forEach((k) => { // the rows between slide to make a gap, the dashed placeholder marks the slot
+        const r = d.rects[k];
+        if (k === d.from) { d.ph.style.top = `${top - d.base}px`; d.ph.style.height = `${r.height}px`; }
+        else d.els[k].style.transform = `translateY(${top - r.top}px)`;
+        top += r.height;
+      });
+      d.els[d.from].style.transform = `translateY(${dy}px)`;
+    }
+    function startDrag(e, i) {
+      if (drag || (e.button != null && e.button > 0)) return;
+      const els = rowEls();
+      if (els.length < 3) return;
+      e.preventDefault();
+      const handle = rowHandles()[i];
+      try { handle.setPointerCapture(e.pointerId); } catch (ex) { /* synthetic pointers cannot be captured */ }
+      const rects = els.map((el) => el.getBoundingClientRect());
+      const base = rcol.getBoundingClientRect().top;
+      const ph = h("div", { class: "drag-ph" });
+      rcol.append(ph);
+      drag = { id: e.pointerId, from: i, to: i, y0: e.clientY, els, rects, base, ph };
+      els.forEach((el, k) => { if (k === i) el.classList.add("dragging"); else el.classList.add("shifting"); });
+      ph.style.top = `${rects[i].top - base}px`; ph.style.height = `${rects[i].height}px`;
+      document.addEventListener("pointermove", onDragMove, true); document.addEventListener("pointerup", onDragUp, true);
+      document.addEventListener("pointercancel", onDragCancel, true); document.addEventListener("keydown", onDragKey, true);
+    }
+    function wireHandle(handle, index) {
+      handle.addEventListener("pointerdown", (e) => startDrag(e, index()));
+      handle.addEventListener("keydown", (e) => {
+        if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+        e.preventDefault();
+        const i = index(), j = i + (e.key === "ArrowDown" ? 1 : -1);
+        if (moveRow(i, j)) rowHandles()[j].focus();
+      });
+    }
+    wireHandle(fromHandle, () => 0); wireHandle(toHandle, () => stops.length + 1);
+    stopWire = (st) => wireHandle(st.handle, () => stops.indexOf(st) + 1);
+    stops.forEach((st) => stopWire(st));
+
     // Place fields do not replan while typing (a half-typed place costs geocoding calls): only a chosen suggestion, a picked map
     // point, swap, or a committed (Enter or blur) text that changed since the last plan does.
     const placeField = (target) => [from, to, ...stops.map((st) => st.f)].find((f) => f.input === target);
@@ -946,7 +1042,7 @@
       if (members.length) data.party = members.map((m) => m.name).filter((n) => chosen.has(n)); else data.profile = profile.value;
       if (val(from)) data.origin = val(from);
       const via = stops.filter((st) => val(st.f));
-      if (via.length) { data.via = via.map((st) => val(st.f)); data.stay_min = via.map((st) => Number(st.stay.value) || 0); }
+      if (via.length) { data.via = via.map((st) => val(st.f)); }
       if (retOn && returnAt.value) data[retArrive ? "return_at" : "return_leave_at"] = serviceTime(returnAt.value); // never both
       if (modesOff.size) data.exclude = MODES.map(([id]) => id).filter((id) => modesOff.has(id));
       return data;

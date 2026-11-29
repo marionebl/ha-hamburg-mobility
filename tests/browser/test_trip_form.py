@@ -121,7 +121,7 @@ def test_click_selects_and_escape_closes(browser):
     assert page.input_value("input[name=origin]") == "Cafe Probe" and _sent(page)["origin"] == "place:def"
 
 
-def test_stops_add_remove_max_two_and_sent_with_stay(browser):
+def test_stops_add_remove_max_two_and_never_send_stay(browser):
     page = _page(browser, PLAN)
     assert page.locator(".stop-row").count() == 0
     page.click("button.add-stop")
@@ -132,14 +132,14 @@ def test_stops_add_remove_max_two_and_sent_with_stay(browser):
     assert page.locator(".stop-row >> nth=0 >> input[name=stop]").bounding_box()["width"] >= f["width"] - 1  # full width
     page.fill("input[name=destination]", "Blankenese")
     page.fill(".stop-row >> nth=0 >> input[name=stop]", "Altona")
-    page.fill(".stop-row >> nth=0 >> input.stay", "30")
+    assert page.locator(".stop-row input.stay, .stop-row input[type=number]").count() == 0  # no stay input on stops
     page.fill(".stop-row >> nth=1 >> input[name=stop]", "Eppendorf")
     data = _sent(page)
-    assert data["via"] == ["Altona", "Eppendorf"] and data["stay_min"] == [30, 0]
+    assert data["via"] == ["Altona", "Eppendorf"] and "stay_min" not in data
     page.click(".stop-row >> nth=0 >> button.stop-remove")
     assert page.locator(".stop-row").count() == 1 and page.locator("button.add-stop").is_visible()
     data = _sent(page)
-    assert data["via"] == ["Eppendorf"] and data["stay_min"] == [0]
+    assert data["via"] == ["Eppendorf"] and "stay_min" not in data
     page.click(".stop-row >> nth=0 >> button.stop-remove")
     data = _sent(page)
     assert "via" not in data and "stay_min" not in data
@@ -153,12 +153,11 @@ def test_stops_from_the_map_menu_survive_the_saved_form_state(browser):
     page.evaluate("document.querySelector('.map').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 150, clientY: 150 }))")
     page.get_by_role("button", name="Add as stop").click()
     assert page.input_value("input[name=stop]") == "Map point" and "," in _sent(page)["via"][0]
-    page.fill(".stop-row input.stay", "20")
     saved = page.evaluate("JSON.parse(localStorage.getItem('hamburg_mobility.trip_form')).fields.stops")
-    assert len(saved) == 1 and saved[0]["t"] == "Map point" and saved[0]["stay"] == 20
+    assert len(saved) == 1 and saved[0]["t"] == "Map point" and "stay" not in saved[0]
     page.evaluate("""() => { const host = document.createElement('div'); host.id = 'second'; document.body.append(host);
       HmMap.mount(host, window.L, { planTrip: async () => ({}) }); }""")
-    assert page.locator("#second .stop-row").count() == 1 and page.locator("#second input.stay").input_value() == "20"
+    assert page.locator("#second .stop-row").count() == 1
     assert page.locator("#second input[name=destination]").input_value() == "Blankenese"
 
 
@@ -209,7 +208,6 @@ def test_screenshot_form_light_and_dark(browser):
         page.click("button.add-stop")
         page.fill("input[name=origin]", "Hauptbahnhof")
         page.fill(".stop-row input[name=stop]", "Altona")
-        page.fill(".stop-row input.stay", "20")
         if dark:
             page.evaluate("""() => { const hm = document.querySelector('.hm');
               hm.style.setProperty('--card-background-color', '#1c1c1c'); hm.style.setProperty('--primary-text-color', '#e1e1e1');
