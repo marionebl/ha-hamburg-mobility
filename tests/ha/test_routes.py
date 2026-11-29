@@ -148,3 +148,21 @@ async def test_old_records_become_planned_on_load(hass, hass_storage):
     assert store.get("old1")["status"] == "planned"
     (item,) = store.newest_first(status="planned")
     assert item["id"] == "old1" and item["status"] == "planned" and store.newest_first(status="draft") == []
+
+
+async def test_saving_with_a_draft_id_promotes_that_draft_and_leaves_a_newer_chat_plan_alone(hass, setup, call):
+    entry = await setup()
+    a = await call("plan_trip", **PLAN)  # the route the user has open in the panel
+    b = await call("plan_trip", **{**PLAN, "destination": "Altona", "when": "2026-12-07T09:00:00"})  # planned from chat later: last_plan is B
+    store = entry.runtime_data.saved_plans
+    assert entry.runtime_data.last_plan["draft_id"] == b["draft_id"] != a["draft_id"]
+    a_opt = a["options"][-1]["id"]
+    rec = await call("plan_save", option_id=a_opt, draft_id=a["draft_id"])
+    assert store.get(a["draft_id"]) is None and store.get(b["draft_id"])["status"] == "draft"
+    saved = store.get(rec["id"])["plan"]  # the trip saved is A's, not the newer chat plan
+    assert saved["when"] != entry.runtime_data.last_plan["when"]  # A was planned for another time than B
+    assert [o["id"] for o in saved["options"]] == [a_opt]
+    assert [p["status"] for p in (await call("plans_saved"))["plans"] if p["id"] == rec["id"]] == ["planned"]
+    assert entry.runtime_data.last_plan["draft_id"] == b["draft_id"]  # the open plan keeps its own draft
+    await call("plan_save", option_id=b["options"][0]["id"], draft_id="gone")  # an unknown draft_id deletes nothing
+    assert store.get(b["draft_id"]) is not None

@@ -87,6 +87,8 @@
   .hm .bikenote { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
   .hm .bikenote svg { width: 14px; height: 14px; fill: currentColor; }
   .hm .bikenote.along { color: #2e9e5b; }
+  .hm a.nav-leg { display: inline-flex; vertical-align: middle; margin-left: 6px; color: var(--primary-color, #03a9f4); }
+  .hm a.nav-leg svg { width: 16px; height: 16px; fill: currentColor; }
   .hm .modeicon { display: inline-flex; vertical-align: middle; margin-right: 4px; color: var(--secondary-text-color, #757575); }
   .hm .modeicon svg { width: 18px; height: 18px; fill: currentColor; }
   .hm .conn .what > .bikenote { margin-bottom: 4px; }
@@ -287,6 +289,19 @@
   // The date is only written when a time is not on the day the trip starts.
   const timeOn = (iso, tripStart) => `${dayKey(iso) === dayKey(tripStart) ? "" : `${dayLabel(iso)} `}${time(iso)}`;
   const km = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
+  const NAVIGATE = "M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z";
+  // Google Maps takes one mode per link, so every leg gets its own: a car leg starts turn-by-turn navigation (CarPlay shows it),
+  // transit shows the trip list. A place without coordinates falls back to its name.
+  function navigateUrl(leg) {
+    const mode = leg.category === "car" || leg.mode === "CAR" || leg.mode === "TAXI" ? "driving" : leg.category === "bike" || leg.mode === "BIKE" ? "bicycling"
+      : leg.category === "walk" || leg.mode === "WALK" ? "walking" : !["other", "stay"].includes(leg.category) ? "transit" : null;
+    const at = (p) => (p && p.lat != null && p.lon != null ? `${p.lat},${p.lon}` : p && p.name || "");
+    const [from, to] = [at(leg.from_place), at(leg.to_place)];
+    if (!mode || !from || !to) return null;
+    const q = new URLSearchParams({ api: "1", origin: from, destination: to, travelmode: mode });
+    if (mode !== "transit") q.set("dir_action", "navigate");
+    return `https://www.google.com/maps/dir/?${q}`;
+  }
   const isTransit = (leg) => !["walk", "bike", "car", "other", "stay"].includes(leg.category); // "other": an edited leg (taxi, pickup, ...)
   const mins = (leg) => Math.round(leg.duration_s / 60);
   const chipMins = (leg) => (mins(leg) >= 60 ? `${Math.floor(mins(leg) / 60)} h${mins(leg) % 60 ? ` ${mins(leg) % 60}` : ""}` : mins(leg) > 1 ? String(mins(leg)) : "");
@@ -853,7 +868,7 @@
       onDest(); save();
     });
 
-    const when = h("input", { type: "datetime-local", name: "when", required: true,
+    const when = h("input", { type: "datetime-local", name: "when", required: true, ariaLabel: "Date and time",
       value: saved.when && saved.when >= nextFive() ? saved.when : nextFive() });
     // Fallback when no party_members are configured.
     const profile = h("select", { name: "profile" }, PROFILES.map(([id, label]) => h("option", { value: id, textContent: label })));
@@ -1069,15 +1084,14 @@
     pmSum.addEventListener("click", () => setFold(pmBody.hidden, true));
     setFold(foldNow(), false);
     syncSummary();
-    // Groups with a slim route divider between them: stops, date and time, return, settings (party and modes), then the button.
+    // Groups with a slim route divider between them: stops, time with return, settings (party and modes), then the button.
     const form = h("form", { class: "trip" },
       h("div", { class: "fgroup stops-group" },
         h("div", { class: "route" }, rcol, h("div", { class: "swapcol" }, swap)),
         h("div", { class: "addrow" }, addStop)),
       divider(),
-      h("div", { class: "fgroup time-group" }, h("div", { class: "seg" }, depart, arrive), lab("Date and time", when)),
-      divider(),
-      h("div", { class: "fgroup return-group" }, addReturn, returnBox),
+      h("div", { class: "fgroup time-group" }, h("div", { class: "seg" }, depart, arrive), h("label", {}, when),
+        h("div", { class: "return-group" }, addReturn, returnBox)), // the return belongs to the time: no divider, normal row spacing
       divider(),
       h("div", { class: "fgroup settings-group" }, pm, hint),
       go, err, notes);
@@ -1544,6 +1558,9 @@
         if (locked.has(leg) || isStadtrad(leg) || isCargo(leg) || leg.category === "stay") { // the ride's own icon in the timeline too
           what.unshift(h("span", { class: "modeicon", title: locked.has(leg) ? bikeText(locked.get(leg)) : isStadtrad(leg) ? "StadtRAD" : "" }, ...icons(opt, leg, locked.has(leg))), " ");
         }
+        const nav = leg.category === "stay" ? null : navigateUrl(leg);
+        if (nav) what.push(h("a", { class: "nav-leg", href: nav, target: "_blank", rel: "noopener", title: "Navigate this leg in Google Maps", "aria-label": "Navigate this leg in Google Maps",
+          onclick: (e) => e.stopPropagation() }, svgIcon(NAVIGATE)));
         if (idx === opt.hmPick) what.push(modePick(opt));
         if (fate.has(leg)) what.unshift(bikeNote(fate.get(leg)));
         const conn = h("div", { class: `conn ${leg.category === "walk" ? "walk" : ""}${editing && editing.id === opt.id ? " selectable" : ""}${inRange ? " sel" : ""}`, style: `--lc:${legColor(leg)}` },
@@ -1623,7 +1640,7 @@
         if (b.disabled) return;
         b.disabled = true; err.textContent = "";
         try {
-          await opts.savePlan({ option_id: raw.id, ...(plan.saved_id ? { id: plan.saved_id } : {}) });
+          await opts.savePlan({ option_id: raw.id, ...(plan.saved_id ? { id: plan.saved_id } : {}), ...(plan.draft_id ? { draft_id: plan.draft_id } : {}) });
           b.textContent = "Saved";
           setTimeout(() => { b.textContent = "Save trip"; }, 1500);
           if (savedBox && savedBox.open) refreshSaved();
@@ -1641,7 +1658,8 @@
       const ask = () => box.replaceChildren(h("span", { class: "discard-ask" }, "Discard?"),
         h("button", { type: "button", class: "discard-yes danger", textContent: "Yes", onclick: async () => {
           try {
-            await opts.discardPlan(plan.saved_id ? { id: plan.saved_id } : { draft_id: plan.draft_id });
+            const res = await opts.discardPlan(plan.saved_id ? { id: plan.saved_id } : { draft_id: plan.draft_id });
+            if (res && res.already_gone) api.update({ ...lastData, plan: null }); // the store no longer has it: same result as a discard
             if (trip) trip.setDraft(null);
             if (savedBox && savedBox.open) refreshSaved();
           } catch (x) { err.textContent = errorText(x); paint(); }
@@ -1671,6 +1689,12 @@
         + `${other ? ` Invite ${other.name}.` : ""} Show me the events before creating them.`;
       return `https://claude.ai/new?q=${encodeURIComponent(prompt)}`;
     }
+    // Open a planned trip (its chosen option selected) or a draft (all options); the Open button and ?route= links share this.
+    async function openSaved(id) {
+      freshOpen = true;
+      if (trip) trip.setDraft(null); // an opened route is not the form's draft
+      try { await opts.openPlan({ id }); } finally { freshOpen = false; }
+    }
     function savedItem(rec) {
       const item = h("div", { class: `saved-item ${rec.status || "planned"}` });
       item.dataset.id = rec.id;
@@ -1687,11 +1711,7 @@
       const actions = h("div", { class: "fb-actions" });
       const run = async (fn) => { try { await fn(); } catch (x) { err.textContent = errorText(x); paint(); } };
       const paint = () => actions.replaceChildren(
-        h("button", { type: "button", class: "saved-open", textContent: "Open", onclick: () => run(async () => {
-          freshOpen = true;
-          if (trip) trip.setDraft(null); // an opened route is not the form's draft
-          try { await opts.openPlan({ id: rec.id }); } finally { freshOpen = false; }
-        }) }),
+        h("button", { type: "button", class: "saved-open", textContent: "Open", onclick: () => run(() => openSaved(rec.id)) }),
         isDraft ? null : h("button", { type: "button", class: "saved-calendar", textContent: "Add to calendar", onclick: () => window.open(calendarUrl(rec), "_blank", "noopener") }),
         h("button", { type: "button", class: "saved-delete", textContent: "Discard", onclick: () => { err.textContent = ""; ask(); } }));
       const ask = () => actions.replaceChildren(
@@ -1808,11 +1828,18 @@
       return box;
     }
 
-    return {
+    let lastData = { plan: null };
+    const api = {
       map: view.map,
       select,
+      // Deep link: open a route by id; an id the service does not know shows its error and leaves the form as it is.
+      async openRoute(id) {
+        try { await openSaved(id); } catch (x) { list.append(h("div", { class: "err route-link-err" }, errorText(x))); return false; }
+        return true;
+      },
       setZones: showZones,
       update(data) {
+        lastData = data;
         currentPlan = data.plan;
         partyMembers = data.party_members || [];
         const sig = data.plan ? data.plan.options.map((o) => o.id).join("|") : "";
@@ -1832,6 +1859,7 @@
         }
       },
     };
+    return api;
   }
 
   root.HmMap = { mount, errorText };

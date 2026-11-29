@@ -50,3 +50,21 @@ def test_screenshot_phone_long_name(browser):
     page.locator(".opt").first.scroll_into_view_if_needed()
     if os.environ.get("HM_SHOT_DIR"):
         page.screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_phone_rows.png")
+
+
+def test_every_leg_has_a_navigate_link_for_google_maps(browser):
+    from urllib.parse import parse_qs, urlparse
+    car = _leg("car", 20, P[0], P[1], "Start", "Station", 600, distance_m=9000)
+    bus = _leg("u_bahn", 12, P[1], P[2], "Station", "Halt", 620, line="U1")
+    walk = _leg("walk", 5, P[2], P[3], "Halt", "Ziel", 632)
+    page = _page(browser, dict(PLAN, options=[_option(0, "car_share", [car, bus, walk], "x")]))
+    page.locator(".opt >> nth=0").click(position={"x": 20, "y": 10})
+    links = page.locator(".opt >> nth=0 >> .steps a.nav-leg")
+    assert links.count() == 3
+    q = [parse_qs(urlparse(links.nth(i).get_attribute("href")).query) for i in range(3)]
+    assert q[0]["travelmode"] == ["driving"] and q[0]["dir_action"] == ["navigate"]
+    assert q[0]["origin"] == [f"{P[0][0]},{P[0][1]}"] and q[0]["destination"] == [f"{P[1][0]},{P[1][1]}"] and "key" not in q[0]
+    assert q[1]["travelmode"] == ["transit"] and "dir_action" not in q[1]
+    assert q[2]["travelmode"] == ["walking"] and q[2]["dir_action"] == ["navigate"]
+    assert links.nth(0).get_attribute("target") == "_blank" and "noopener" in links.nth(0).get_attribute("rel")
+    assert links.nth(0).get_attribute("href").startswith("https://www.google.com/maps/dir/?api=1&")

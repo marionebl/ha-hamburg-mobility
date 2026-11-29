@@ -20,7 +20,7 @@ def _plan(availability):
     return dict(PLAN, options=[transit, cs])
 
 
-def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=None, states=None, folded=False, rules=None):
+def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=None, states=None, folded=False, rules=None, opened=None, query=""):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(5000)
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
@@ -31,11 +31,11 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=
         if r.request.url.split("/")[-1].split("?")[0].endswith(".js") else r.fulfill(body="<body></body>", content_type="text/html"))
     if pre:
         pre(page)  # extra routes, registered last so they win
-    page.goto("https://hm.test/index.html")
+    page.goto(f"https://hm.test/index.html{query}")
     data = dict(DATA, plan=plan or _plan(availability), map_provider="osm", party_members=members or [], party_rules=rules or [])
-    page.evaluate("""async ([data, mode, states]) => {
+    page.evaluate("""async ([data, mode, states, opened]) => {
       await import('/hamburg-mobility-panel.js?v=t');
-      window.opened = []; window.open = (...a) => { window.opened.push(a); return null; }; window.calls = []; window.saved = []; window.cur = null; window.openData = null; window.mode = mode; window.release = null;
+      window.opened = []; window.open = (...a) => { window.opened.push(a); return null; }; window.calls = []; window.saved = []; window.cur = null; window.openData = opened; window.mode = mode; window.release = null;
       const el = document.createElement('hamburg-mobility-panel');
       document.body.style.margin = '0'; document.body.append(el);
       el.hass = {
@@ -58,7 +58,7 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=
                                                         begin: '2026-12-05T10:15:00+01:00', end: '2026-12-05T18:00:00+01:00' } } };
         },
       };
-    }""", [data, mode, states or {}])
+    }""", [data, mode, states or {}, opened])
     page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length >= 1")
     if not folded:  # party and modes are folded by default; most tests work with them open
         page.evaluate("() => { const r = document.querySelector('hamburg-mobility-panel').shadowRoot; const b = r.querySelector('.pm-sum'); if (b && r.querySelector('.pm-body').hidden) b.click(); }")

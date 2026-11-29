@@ -78,11 +78,15 @@ def test_listing_save_and_plan_errors_are_readable_too(browser):
 
 def test_the_form_groups_are_separated_by_slim_dividers_with_more_space(browser):
     page = _page(browser, PLAN)
-    groups = [".stops-group", ".time-group", ".return-group", ".settings-group"]
-    assert page.locator("form.trip > .divider").count() == 3 and page.locator(".list-head").locator("xpath=preceding-sibling::*[1]").get_attribute("class") == "divider"
+    groups = [".stops-group", ".time-group", ".settings-group"]
+    assert page.locator("form.trip > .divider").count() == 2 and page.locator(".list-head").locator("xpath=preceding-sibling::*[1]").get_attribute("class") == "divider"
     tops = [page.locator(g).bounding_box() for g in groups]
     for a, b in zip(tops, tops[1:]):
         assert b["y"] - (a["y"] + a["height"]) >= 40  # clearly apart, with the divider between
+    assert "Date and time" not in page.locator("form.trip").inner_text() and page.locator("input[name=when]").get_attribute("aria-label") == "Date and time"
+    rows = page.locator(".time-group").evaluate("""g => { const r = (e) => e.getBoundingClientRect(); const when = g.querySelector('input[name=when]'), ret = g.querySelector('.add-return');
+      return r(ret).top - r(when).bottom; }""")
+    assert rows <= 12  # the return sits right under the time: normal row spacing, no divider
     d = page.locator("form.trip > .divider").first
     box = d.bounding_box()
     assert 100 <= box["width"] or box["width"] > 0

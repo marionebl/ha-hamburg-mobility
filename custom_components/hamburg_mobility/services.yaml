@@ -335,6 +335,11 @@ plan_save:
       required: false
       selector:
         text:
+    draft_id:
+      description: "Draft the plan is saved from; exactly this draft is replaced. Default: the draft of the last plan."
+      required: false
+      selector:
+        text:
 
 plans_saved:
   name: Routes

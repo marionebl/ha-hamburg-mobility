@@ -114,6 +114,10 @@ class HamburgMobilityPanel extends HTMLElement {
     this._syncZones();
     // The service stores a new plan, then fires this event.
     this._unsub = await this._hass.connection.subscribeEvents(() => this._planning || this._reload(), "hamburg_mobility_plan_updated");
+    this._onNav = () => this._openFromUrl();
+    window.addEventListener("popstate", this._onNav);
+    window.addEventListener("location-changed", this._onNav);
+    await this._openFromUrl();
   }
 
   _mount(lib, provider, notice) {
@@ -128,13 +132,50 @@ class HamburgMobilityPanel extends HTMLElement {
       placeLabel: (id) => this._hass.callApi("GET", `hamburg_mobility/place?id=${encodeURIComponent(id)}`),
       savePlan: (data) => this._svc("plan_save", data),
       listSaved: async () => ((await this._svc("plans_saved", { limit: 100 })).plans || []),
-      openPlan: async (data) => { await this._svc("plan_open", data); await this._reload(); },
-      deletePlan: (data) => this._svc("plan_discard", data),
-      discardPlan: async (data) => { await this._svc("plan_discard", data); await this._reload(); },
+      openPlan: async (data) => { await this._svc("plan_open", data); this._routeParam(data.id); this._openedRoute = data.id; await this._reload(); },
+      // A route the service no longer has is already discarded: not an error for the user.
+      deletePlan: async (data) => {
+        const res = await this._discard(data);
+        if (this._routeParam() === data.id) this._routeParam(null);
+        return res;
+      },
+      discardPlan: async (data) => {
+        const res = await this._discard(data);
+        this._routeParam(null);
+        this._openedRoute = null;
+        if (!res.already_gone) await this._reload();
+        return res;
+      },
       bookCambio: (proposal_id) => this._hass.callService("hamburg_mobility", "cambio_book", { proposal_id, confirm: true }, undefined, false, true),
       planTrip: (data) => this._plan(data),
       postFeedback: (body) => this._hass.callApi("POST", "hamburg_mobility/feedback", body),
     });
+  }
+
+  async _discard(data) {
+    try {
+      return await this._svc("plan_discard", data);
+    } catch (err) {
+      if (/unknown (route|saved plan) id/i.test(errorText(err))) return { already_gone: true };
+      throw err;
+    }
+  }
+
+  // The ?route=<id> parameter names the open route. Reading gives the id; passing an id or null sets or clears it (no history entry).
+  _routeParam(id) {
+    const url = new URL(location.href);
+    if (id === undefined) return url.searchParams.get("route");
+    if (id) url.searchParams.set("route", id); else url.searchParams.delete("route");
+    if (url.href !== location.href) history.replaceState(history.state, "", url);
+    return id;
+  }
+
+  // Open the route the URL names; also when the address changes while the panel is open (HA navigation or the back button).
+  async _openFromUrl() {
+    const id = this._routeParam();
+    if (!id || !this._view || id === this._openedRoute) return;
+    this._openedRoute = id;
+    if (!(await this._view.openRoute(id))) this._openedRoute = null;
   }
 
   async _svc(service, data) {
@@ -158,6 +199,8 @@ class HamburgMobilityPanel extends HTMLElement {
 
   // The explicit reload after a plan replaces the event reload (skipped while planning), so the list renders once.
   async _plan(service_data) {
+    this._routeParam(null); // a new plan is a different route than the one the address names
+    this._openedRoute = null;
     const mine = (this._planSeq = (this._planSeq || 0) + 1);
     this._planning = (this._planning || 0) + 1;
     let res;
@@ -182,6 +225,8 @@ class HamburgMobilityPanel extends HTMLElement {
   disconnectedCallback() {
     if (this._unsub) this._unsub();
     this._unsub = null;
+    window.removeEventListener("popstate", this._onNav);
+    window.removeEventListener("location-changed", this._onNav);
   }
 }
 

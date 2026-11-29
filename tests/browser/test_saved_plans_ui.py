@@ -132,3 +132,12 @@ def test_calendar_prompt_omits_the_invite_without_another_adult(browser):
     _setup(page, [_saved(2, "Pickup trip")])
     prompt = parse_qs(urlparse(_calendar(page, None)[0][0]).query)["q"][0]
     assert "Invite" not in prompt and prompt.endswith("the trip back. Show me the events before creating them.")
+
+
+def test_save_names_the_draft_the_panel_shows(browser):
+    # Chat may have replaced the server's open plan; the panel saves the route it shows.
+    page = _panel(browser, plan=dict(PLAN, draft_id="d-panel"))
+    _q(page, ".opt >> nth=1").click(position={"x": 20, "y": 10})
+    _q(page, ".opt >> nth=1 >> button.save-plan").click()
+    page.wait_for_function("window.calls.length === 1")
+    assert _calls(page)[0][2] == {"option_id": "bike_transit-1", "draft_id": "d-panel"}

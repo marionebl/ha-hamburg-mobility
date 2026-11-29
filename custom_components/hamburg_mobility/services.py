@@ -86,6 +86,7 @@ PLAN_SAVE_SCHEMA = vol.Schema({
     vol.Optional("name"): vol.All(cv.string, vol.Length(min=1, max=80)),
     vol.Required("option_id"): cv.string,
     vol.Optional("id"): cv.string,
+    vol.Optional("draft_id"): cv.string,  # the draft the caller is looking at; it is the one that gets promoted
 })
 PLANS_SAVED_SCHEMA = vol.Schema({
     vol.Optional("limit", default=20): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
@@ -285,9 +286,16 @@ async def _reset_legs(call: ServiceCall) -> ServiceResponse:
     return _edited_response(call.hass, d, option)
 
 
-async def _promote_draft(d: HmData, record: dict[str, Any]) -> None:
-    """A trip saved from a draft replaces the draft."""
+async def _promote_draft(d: HmData, record: dict[str, Any], draft_id: str | None = None) -> None:
+    """A trip saved from a draft replaces that draft. A named draft_id is the only one removed (a newer plan from chat must not
+    cost another route its draft); without one it is the last plan's own draft, which is what was saved."""
     plan = d.last_plan
+    if draft_id:
+        if d.saved_plans.get(draft_id) is not None:
+            await d.saved_plans.async_delete(draft_id)
+        if plan and plan.get("draft_id") == draft_id:
+            plan.pop("draft_id", None)
+        return
     draft_id = plan.get("draft_id") if plan else None
     if draft_id and d.saved_plans.get(draft_id) is not None:
         await d.saved_plans.async_delete(draft_id)
@@ -298,16 +306,20 @@ async def _promote_draft(d: HmData, record: dict[str, Any]) -> None:
 async def _plan_save(call: ServiceCall) -> ServiceResponse:
     p = call.data
     d = _data(call.hass)
-    plan = d.last_plan
+    draft = d.saved_plans.get(p["draft_id"]) if p.get("draft_id") else None
+    # The panel names the draft it shows; chat may have replaced last_plan since.
+    plan = draft["plan"] if draft and draft["status"] == DRAFT else d.last_plan
     if plan is None:
         raise ServiceValidationError("No plan to save, plan a trip first")
     option_id = p["option_id"]
-    _plan_option(call.hass, option_id)
+    if not any(o["id"] == option_id for o in plan["options"]):
+        known = ", ".join(o["id"] for o in plan["options"])
+        raise ServiceValidationError(f"Unknown option_id {option_id!r} (known: {known})")
     try:
         record = await d.saved_plans.async_save(plan, p.get("name"), option_id, p.get("id"))
     except KeyError as err:
         raise ServiceValidationError(f"Unknown saved plan id {p['id']!r}") from err
-    await _promote_draft(d, record)
+    await _promote_draft(d, record, p.get("draft_id"))
     return summary(record)
 
 

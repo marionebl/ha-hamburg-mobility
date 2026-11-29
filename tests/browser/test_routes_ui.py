@@ -115,3 +115,77 @@ def test_screenshot_routes_list_dark(browser):
     _open_list(page); _rows(page)
     if os.environ.get("HM_SHOT_DIR"):
         page.screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_routes.png")
+
+
+def _route_data(**plan_kw):
+    return dict(DATA, plan=dict(PLAN, **plan_kw), map_provider="osm")
+
+
+def _planned_data():
+    one = PLAN["options"][1]
+    return _route_data(options=[one], saved_id="s2", selected_option_id=one["id"])
+
+
+def _draft_data():
+    return _route_data(draft_id="d4", selected_option_id=None)
+
+
+def _option_count(page):
+    return page.evaluate("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length")
+
+
+def _go(page, query, event="location-changed"):
+    page.evaluate("([q, ev]) => { history.pushState({}, '', q); window.dispatchEvent(ev === 'popstate' ? new PopStateEvent('popstate') : new Event(ev)); }", [query, event])
+
+
+def test_discard_of_a_route_the_service_does_not_know_is_a_successful_discard(browser):
+    page = _panel(browser, plan=dict(PLAN, draft_id="d9"))
+    _setup(page, [_draft(9, "Gone"), _draft(8, "Other")])
+    _open_list(page); _rows(page)
+    page.evaluate("window.saved = window.saved.slice(1); window.failSvc = 'plan_discard'; window.failWith = new Error(\"Unknown route id 'd9'\")")
+    _q(page, ".list-head button.discard-plan").click()
+    _q(page, ".list-head button.discard-yes").click()
+    page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length === 0")
+    page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.saved-item').length === 1")  # list refreshed
+    assert "Unknown" not in _q(page, ".list-head").evaluate("e => e.parentNode.innerText") and "".join(_q(page, ".fb-err").all_inner_texts()) == ""
+    assert "No trip planned yet" in _q(page, ".list-head").evaluate("e => e.parentNode.innerText")
+
+
+def test_route_link_opens_a_planned_trip_with_its_option_selected(browser):
+    page = _panel(browser, opened=_planned_data(), query="?route=s2")
+    page.wait_for_function("window.calls.length === 1 && document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length === 1")
+    assert _calls(page) == [["hamburg_mobility", "plan_open", {"id": "s2"}, None, False, True]]
+    assert _q(page, ".opt.sel").count() == 1
+    assert "route=s2" in page.url  # the address stays shareable and a reload reopens it
+
+
+def test_route_link_opens_a_draft_with_all_options_and_discard_clears_the_parameter(browser):
+    page = _panel(browser, opened=_draft_data(), query="?route=d4")
+    page.wait_for_function("window.calls.length === 1")
+    assert _calls(page) == [["hamburg_mobility", "plan_open", {"id": "d4"}, None, False, True]]
+    assert _option_count(page) == len(PLAN["options"]) and "route=d4" in page.url
+    _q(page, ".list-head button.discard-plan").click()
+    _q(page, ".list-head button.discard-yes").click()
+    page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length === 0")
+    assert "route=" not in page.url
+
+
+def test_route_link_while_the_panel_is_open_switches_the_route(browser):
+    page = _panel(browser, opened=_planned_data(), query="?route=s2")
+    page.wait_for_function("window.calls.length === 1 && document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length === 1")
+    page.evaluate("window.openData = %s" % __import__("json").dumps(_draft_data()))
+    _go(page, "?route=d4")
+    page.wait_for_function("window.calls.length === 2 && document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length > 1")
+    assert _calls(page)[1][2] == {"id": "d4"} and "route=d4" in page.url
+    page.evaluate("window.openData = %s" % __import__("json").dumps(_planned_data()))
+    _go(page, "?route=s2", "popstate")  # back button
+    page.wait_for_function("window.calls.length === 3 && document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length === 1")
+    assert _calls(page)[2][2] == {"id": "s2"}
+
+
+def test_route_link_with_an_unknown_id_shows_the_error_and_keeps_the_form(browser):
+    page = _panel(browser, query="?route=zz", pre=lambda p: p.add_init_script(
+        "window.failSvc = 'plan_open'; window.failWith = new Error(\"Unknown saved plan id 'zz'\")"))
+    page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelector('.route-link-err')")
+    assert _q(page, ".route-link-err").inner_text() == "Unknown saved plan id 'zz'"
+    assert _calls(page) == [] and _q(page, "form").count() == 1
