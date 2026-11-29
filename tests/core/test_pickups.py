@@ -152,6 +152,26 @@ def test_extras_are_slots_five_and_six_unless_they_arrive_before_every_plain_opt
     assert ids[0] == "late"
 
 
+
+def _pickup(oid, station, train_end_min, drive_min):
+    legs = [_leg("long_distance", 0, train_end_min, HBF, station, "ICE"),
+            _leg("car", train_end_min + 5, drive_min, station, ("Far Town Hall", 51.3267, 6.9692))]
+    o = Option(oid, "bike_park", legs, legs[0].start, legs[-1].end, int((legs[-1].end - legs[0].start).total_seconds()), 0)
+    o.speculative = True
+    return o
+
+
+def test_a_second_pickup_station_with_the_shortest_drive_also_shows():
+    # User: Dortmund was offered, Essen (closer to the destination) was expected too.
+    plain = [_sel(f"p{i}", 300 + 10 * i) for i in range(5)]
+    dort = _pickup("dort", DORT, 190, 56)   # arrives first
+    essen = _pickup("essen", ESSEN, 215, 33)  # less driving for the person who picks up
+    dort2 = _pickup("dort2", DORT, 200, 56)
+    ids = _ids(plain + [dort, dort2, essen])
+    assert "dort" in ids and "essen" in ids and "dort2" not in ids
+    assert ids.index("dort") < ids.index("essen")
+    assert _ids(plain + [dort, dort2]).count("dort2") == 0  # one station: one pick-up
+
 # --- Google client and wiring ------------------------------------------------------------------
 
 NEARBY = "https://places.googleapis.com/v1/places:searchNearby"

@@ -1004,7 +1004,13 @@ def _select(options: list[Option], when: datetime, arrive_by: bool, notes: list[
     if not valid:
         return []
     # Pick-up and rental options are extras: slot 5 and 6, never part of the top four.
-    extras = [next((o for o in valid if o.speculative), None), next((o for o in valid if o.rental), None)]
+    pickups = [o for o in valid if o.speculative]
+    first = pickups[:1]
+    # Also the pick-up with the least driving, if it is at another station.
+    if pickups and (near := min(pickups, key=lambda o: o.legs[-1].duration_s)).legs[-1].from_place.name \
+            != first[0].legs[-1].from_place.name:
+        first.append(near)
+    extras = [*first, next((o for o in valid if o.rental), None)]
     extras = [e for e in extras if e]
     valid = [o for o in valid if not o.speculative and not o.rental]
     if not valid:
