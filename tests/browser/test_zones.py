@@ -78,15 +78,15 @@ def test_google_draws_zone_markers_and_taps_open_the_menu(browser):
     assert page.locator(".zone-dot").count() == 2
 
 
-def test_the_panel_reads_zones_from_hass_states_and_skips_passive_ones(browser):
+def test_the_panel_reads_zones_from_hass_states_including_passive_ones(browser):
     page = _panel(browser, plan=PLAN, states=_states())
     sel = "document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.zone-dot')"
-    page.wait_for_function(f"{sel}.length === 2")
+    page.wait_for_function(f"{sel}.length === 3")
     got = page.evaluate(f"[...{sel}].map((e) => [e.dataset.zone, e.querySelector('ha-icon').getAttribute('icon')]).sort()")
-    assert got == [["zone.cafe", "mdi:coffee"], ["zone.depot", "mdi:map-marker"]]  # passive zone and non-zone entity skipped; icon falls back
+    assert got == [["zone.cafe", "mdi:coffee"], ["zone.depot", "mdi:map-marker"], ["zone.quiet", "mdi:map-marker"]]  # passive zone kept, non-zone entity skipped; icon falls back
     page.evaluate("""() => { const el = document.querySelector('hamburg-mobility-panel'); const s = { ...el._hass.states }; delete s['zone.depot'];
       el.hass = { ...el._hass, states: s }; }""")
-    page.wait_for_function(f"{sel}.length === 1")
+    page.wait_for_function(f"{sel}.length === 2")
 
 
 def _type(page, name, text):
