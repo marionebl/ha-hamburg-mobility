@@ -123,7 +123,7 @@
         },
         "include_geometry": {
           "name": "Include geometry",
-          "description": "Include the full route polylines per leg. They are large and rarely needed; the map panel always has them."
+          "description": "Route geometry per leg. false (default): none. polyline: one Google-encoded polyline string per leg (precision 5, duplicate points dropped, simplified to about 8 m), as leg.polyline; use this to draw a map in chat, it is far smaller than raw lists. true: the raw [[lat, lon], ...] list as leg.geometry, very large. The map panel always has the full geometry."
         },
         "return_at": {
           "name": "Return at",

@@ -114,7 +114,7 @@ async def test_more_than_two_stops_are_rejected(session, api):
 async def test_one_stop_costs_two_segments_of_plan_calls(session, api):
     api.state["cambio"] = SMALL_ONLY
     await _plan(session, [10])
-    assert len(api.calls) == 4 + 4  # transit, bike, bike_transit, car per segment
+    assert len(api.calls) == 5 + 5  # transit, bike, bike_transit, bike_park, car per segment
 
 
 async def test_place_ids_resolve_through_google_details(session, monkeypatch):

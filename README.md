@@ -39,7 +39,7 @@ Map data: OpenStreetMap contributors (default), or Google Maps when a key is set
 Source: HVV Gemeinschaftstarif Teil A, section 11, valid from 2026-01-01.
 
 - Bikes are not allowed on U-Bahn, S-Bahn and A-Bahn Mon-Fri 06:00-09:00 and 16:00-18:00, including waiting on the platform. Exempt: weekends, public holidays in Hamburg, 24 and 31 December, Hamburg summer school holidays (known for 2026 to 2028).
-- Cargo bikes and trailers are excluded from all HVV vehicles.
+- Cargo bikes and trailers cannot board trains, buses or ferries (HVV and DB). A party with children rides the cargo bike.
 - Warnings: bus bike capacity (2), hvv Fahrradkarte on regional trains, marked spots on ferries, reservation on long-distance trains.
 
 Travel parties (`profile`): `alone` (1 adult, bike), `adult_child` (1 adult, 1 booster child, bike), `adult_two_children` (1 adult, 1 booster child, 1 child needing an own seat, bike), `two_adults` (2 adults, 2 bikes), `family` (2 adults, 1 booster child, 1 child needing an own seat, cargo bike).
@@ -61,7 +61,7 @@ data:
   arrive_by: false
   profile: adult_child
   party: [Ada, Cleo]           # optional, overrides profile: names from party_members; needs an adult
-  include_geometry: false      # route polylines are large; the map always has them
+  include_geometry: false      # false | polyline (encoded string per leg, compact) | true (raw lists, large)
   return_leave_at: "2026-12-05 18:00:00"  # optional: when you leave the destination; sets the Cambio booking end (the panel form sends this)
   return_at: "2026-12-05 18:00:00"  # optional: when the Cambio car comes back; see Cambio account
 ```

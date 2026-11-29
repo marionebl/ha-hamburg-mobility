@@ -16,12 +16,13 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_CAMBIO_PIN, DOMAIN, EVENT_PLAN_UPDATED, KINDS, PANEL_PATH
 from .core import (
     PROFILES, CambioAccount, CambioAuthError, CambioError, TransitousClient, TransitousError, VehicleClass,
-    EDIT_MODES, edit_legs, is_bike_restricted, pick_class, plan_trip_result, profile_for, reset_legs,
+    EDIT_MODES, GoogleClient, GoogleError, Place, edit_legs, estimate_drive, is_bike_restricted, pick_class, plan_trip_result, profile_for, reset_legs,
 )
 from .core.gbfs import GbfsStation
-from .core.geo import haversine_m
+from .core.geo import compact_geometry, encode_polyline, haversine_m
 from .core.rules import BERLIN
 from .saved_plans import DRAFT, PLANNED, strip_geometry, summary
+from .core.models import Place
 from .data import HmData, entry_contact, google_server_key, party_members, resolve_place, resolve_stop, settings
 
 _NETWORK_ERRORS = (TransitousError, aiohttp.ClientError, TimeoutError)
@@ -33,7 +34,7 @@ PLAN_SCHEMA = vol.Schema({
     vol.Optional("arrive_by", default=False): cv.boolean,
     vol.Optional("profile", default="alone"): vol.In(list(PROFILES)),
     vol.Optional("party"): vol.All(cv.ensure_list, [cv.string]),
-    vol.Optional("include_geometry", default=False): cv.boolean,
+    vol.Optional("include_geometry", default=False): vol.Any("polyline", cv.boolean),
     vol.Optional("return_at"): cv.datetime,
     vol.Optional("return_leave_at"): cv.datetime,
     vol.Optional("via"): vol.All(cv.ensure_list, [cv.string], vol.Length(max=2)),
@@ -122,10 +123,27 @@ def _place(hass: HomeAssistant, value: str | None):
         raise ServiceValidationError(str(err)) from err
 
 
+def _coords(hass: HomeAssistant, value: str | None) -> tuple[float, float]:
+    """A location for the station and sharing services: coordinates only, not free text."""
+    loc = _place(hass, value)
+    if isinstance(loc, str):
+        raise ServiceValidationError("location must be 'lat,lon' or an entity with coordinates")
+    return (loc.lat, loc.lon) if isinstance(loc, Place) else loc
+
+
 def _strip_geometry(options: list[dict[str, Any]]) -> None:
     for opt in options:
         for leg in opt["legs"]:
             leg.pop("geometry", None)
+
+
+def _encode_geometry(options: list[dict[str, Any]]) -> None:
+    """Per leg: geometry -> polyline. Compact so chat does not pay tokens for duplicate points."""
+    for opt in options:
+        for leg in opt["legs"]:
+            pts = leg.pop("geometry", None)
+            if pts:
+                leg["polyline"] = encode_polyline(compact_geometry(pts))
 
 
 def _party_profile(entry, names: list[str]):
@@ -176,7 +194,9 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
     hass.bus.async_fire(EVENT_PLAN_UPDATED, {"options": len(full["options"])})
 
     options = [o.to_dict() for o in result.options]
-    if not p["include_geometry"]:
+    if p["include_geometry"] == "polyline":
+        _encode_geometry(options)
+    elif not p["include_geometry"]:
         _strip_geometry(options)
     restricted, reason = is_bike_restricted(when)
     return {
@@ -225,11 +245,33 @@ async def _sync_draft(d: HmData) -> None:
         await d.saved_plans.async_draft(plan, plan["draft_id"])
 
 
+async def _car_route(hass: HomeAssistant, first: dict[str, Any], last: dict[str, Any]) -> dict[str, Any]:
+    """The drive for a car leg that replaces first..last: Google Routes (traffic-aware at the span's start) with a server key,
+    else the straight-line estimate. A failing Google call falls back too."""
+    a, b = first["from_place"], last["to_place"]
+    entry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
+    key = google_server_key(entry)
+    if key:
+        try:
+            r = await GoogleClient(async_get_clientsession(hass), key).drive(
+                Place(a["name"], a["lat"], a["lon"]), Place(b["name"], b["lat"], b["lon"]), datetime.fromisoformat(first["start"]))
+        except (GoogleError, *_NETWORK_ERRORS):
+            r = None
+        if r is not None:
+            return {"duration_s": r.duration_s, "distance_m": r.distance_m, "geometry": r.geometry}
+    return estimate_drive(a, b)
+
+
 async def _edit_legs(call: ServiceCall) -> ServiceResponse:
     p = call.data
     d, option = _plan_option(call.hass, p["option_id"])
+    route = None
+    legs = option["legs"]
+    if (p["action"] == "replace" and p.get("mode") == "car" and not p.get("duration_min")
+            and 0 <= p["first_leg"] <= p["last_leg"] < len(legs)):
+        route = await _car_route(call.hass, legs[p["first_leg"]], legs[p["last_leg"]])
     try:
-        edit_legs(option, p["first_leg"], p["last_leg"], p["action"], p.get("mode"), p.get("label"), p.get("duration_min"))
+        edit_legs(option, p["first_leg"], p["last_leg"], p["action"], p.get("mode"), p.get("label"), p.get("duration_min"), route)
     except ValueError as err:
         raise ServiceValidationError(str(err)) from err
     await _sync_draft(d)
@@ -364,9 +406,7 @@ def _sharing_items(d: HmData, lat: float, lon: float, radius: float, kinds: list
 async def _sharing_nearby(call: ServiceCall) -> ServiceResponse:
     d = _data(call.hass)
     p = call.data
-    loc = _place(call.hass, p.get("location"))
-    if isinstance(loc, str):
-        raise ServiceValidationError("location must be 'lat,lon' or an entity with coordinates")
+    loc = _coords(call.hass, p.get("location"))
     items, errors = _sharing_items(d, loc[0], loc[1], p["radius_m"], p["kinds"])
     return {"location": {"lat": loc[0], "lon": loc[1]}, "radius_m": p["radius_m"],
             "results": items, "errors": errors}
@@ -461,9 +501,7 @@ async def _cambio_availability(call: ServiceCall) -> ServiceResponse:
     station_id = p.get("station_id")
     where = None
     if station_id is None:
-        loc = _place(call.hass, p.get("location"))
-        if isinstance(loc, str):
-            raise ServiceValidationError("location must be 'lat,lon' or an entity with coordinates")
+        loc = _coords(call.hass, p.get("location"))
         where = {"lat": loc[0], "lon": loc[1]}
     class_id = _resolve_class(d, call, station_id)
     deviation = f"PT{p['max_deviation_minutes']}M"

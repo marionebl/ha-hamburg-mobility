@@ -114,7 +114,7 @@ async def test_routes_car_leg_uses_google_duration_polyline_and_departure_time(s
     depart = datetime.fromisoformat(body["departureTime"].replace("Z", "+00:00"))
     assert depart == car.start.astimezone(timezone.utc)
     # the Transitous CAR call is dropped when Google answers
-    assert not any(c.get("directModes") == "CAR" for c in routes.calls) and len(routes.calls) == 3
+    assert not any(c.get("directModes") == "CAR" for c in routes.calls) and len(routes.calls) == 4
 
 
 async def test_routes_arrive_by_pins_the_drive_to_the_arrival_time(session, routes):
@@ -132,7 +132,7 @@ async def test_routes_error_or_empty_falls_back_to_transitous_car_leg(session, a
     res = await plan_trip_result(session, HOHELUFT, BLANKENESE, SAT, False, "alone", google_key=KEY)
     car = _car(res).legs[-1]
     assert car.duration_s == 1074 and "Google" not in car.provider_note  # recorded Transitous car route
-    assert len(api.calls) == 4
+    assert len(api.calls) == 5
 
 
 async def test_pickup_variant_uses_routes_for_station_to_home_leg(session, api, fixture):
@@ -151,8 +151,8 @@ async def test_pickup_variant_uses_routes_for_station_to_home_leg(session, api, 
     assert home.provider_note.startswith("Google Routes, with traffic")
     assert main.duration_s == 1320
     assert (main.start - home.end).total_seconds() == 300  # home stop unchanged
-    assert len(sent(api, ROUTES)) <= 3 and len(api.calls) <= 4
-    assert len(api.calls) == 3  # no Transitous car call
+    assert len(sent(api, ROUTES)) <= 3 and len(api.calls) <= 5
+    assert len(api.calls) == 4  # no Transitous car call
     # seat_by_bike shares the origin -> destination drive
     assert _car(res, "seat_by_bike").legs[-1].duration_s == 1320
 

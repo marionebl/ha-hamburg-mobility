@@ -41,8 +41,8 @@ def api(fixture):
         calls.append(q)
         if q.get("transitModes") == "":  # no transit: direct only
             key = "plan_car.json" if q["directModes"] == "CAR" else "plan_bike.json"
-        elif q["preTransitModes"] == "BIKE":
-            key = "plan_bike_transit.json"
+        elif q["preTransitModes"] == "BIKE":  # bike_park asks for a walk at the end
+            key = "plan_bike_park.json" if q["postTransitModes"] == "WALK" else "plan_bike_transit.json"
         else:
             key = "plan_transit.json"
         return CallbackResult(payload=load(key))
@@ -91,7 +91,7 @@ async def test_saturday_bike_transit_has_no_violation(session, api):
 
 async def test_at_most_four_plan_calls(session, api):
     await plan_trip(session, "Hoheluftbrücke", "Blankenese", TUE, False, "alone")
-    assert len(api.calls) == 4  # transit, bike, bike_transit, car
+    assert len(api.calls) == 5  # transit, bike, bike_transit, bike_park, car
 
 
 async def test_no_bike_profile_skips_bike_strategies(session, api):
@@ -233,7 +233,7 @@ async def test_car_share_with_account_picks_nearest_free_station_and_sets_availa
     assert body["bookingPeriod"]["begin"].startswith("2026-12-05T07:3")  # 07:30 plus the walk
     assert set(body["centerPosition"]) == {"latitude", "longitude"}
     assert not any("instead of the requested" in n for n in res.notes)
-    assert len(api.calls) <= 4  # Transitous plan calls; the Cambio check is a separate host
+    assert len(api.calls) <= 5  # Transitous plan calls; the Cambio check is a separate host
 
 
 async def test_car_share_moves_to_the_window_cambio_offers_without_a_note(session, api):
@@ -308,14 +308,15 @@ async def test_family_gets_seat_by_bike_and_pickup_variants(session, api):
     assert pick.summary.startswith("One adult bikes ") and "and drives home; then drive " in pick.summary
     assert "with everyone." in pick.summary and pick.summary.endswith(" min.")
     assert pick.violations == [] and sbb.violations == []
-    assert len(api.calls) <= 4
+    assert len(api.calls) <= 5
 
 
-async def test_adult_two_children_without_cargo_bike_only_gets_pickup(session, api):
+async def test_adult_two_children_ride_the_cargo_bike_to_the_car(session, api):
+    # The seat child means the cargo bike, so the own seat can ride along to the station.
     res = await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "adult_two_children")
     cars = _cars(res)
-    assert set(cars) == {"pickup"}
-    assert len(api.calls) <= 4
+    assert set(cars) == {"seat_by_bike", "pickup"}
+    assert len(api.calls) <= 5
 
 
 async def test_alone_and_adult_child_have_one_direct_variant(session, api):
@@ -345,7 +346,7 @@ async def test_pickup_availability_period_starts_at_the_adults_pickup(session, a
     for opt in cars.values():
         assert opt.availability["proposal_id"] == "near"
         assert opt.legs[0].end.strftime("%Y-%m-%dT%H:%M") == begin  # adult arrives at the station
-    assert len(api.calls) <= 4
+    assert len(api.calls) <= 5
 
 
 async def test_family_in_small_car_gets_no_trunk_hint(session, api):
@@ -382,8 +383,11 @@ async def test_explicit_return_at_wins_over_return_leave_at(session, api):
 
 async def test_bike_transit_asks_transitous_without_buses(session, api):
     await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone")
-    bt = [q for q in api.calls if q.get("preTransitModes") == "BIKE"]
+    bt = [q for q in api.calls if q.get("preTransitModes") == "BIKE" and q["postTransitModes"] == "BIKE"]
     assert bt and all("BUS" not in q["transitModes"] and "SUBWAY" in q["transitModes"] for q in bt)
+    park = [q for q in api.calls if q.get("preTransitModes") == "BIKE" and q["postTransitModes"] == "WALK"]
+    assert len(park) == 1 and "transitModes" not in park[0]  # the bike stays at the first stop: buses are fine
+    assert park[0]["maxPreTransitTime"] == park[0]["maxPostTransitTime"] == "1800"
     transit = [q for q in api.calls if q.get("preTransitModes") == "WALK" and q.get("transitModes") != ""]
     assert transit and all("transitModes" not in q for q in transit)  # without a bike, buses are fine
 

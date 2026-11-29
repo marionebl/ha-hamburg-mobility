@@ -28,3 +28,23 @@ def test_remove_start_shifts_rule_indices_and_reset_restores_everything():
     assert o["violations"] == [] and o["warnings"][0]["leg_index"] == 1
     reset_legs(o)
     assert len(o["legs"]) == 4 and o["summary"] == "orig" and o["violations"][0]["leg_index"] == 1 and "edited" not in o
+
+
+def test_estimate_drive_is_straight_line_times_1_3_with_city_and_motorway_speeds():
+    from hm_core import estimate_drive
+    near = estimate_drive({"lat": 53.55, "lon": 10.0}, {"lat": 53.56, "lon": 10.0})  # about 1.1 km
+    assert round(near["duration_s"]) == round(near["distance_m"] / 11.0) and near["geometry"] == [[53.55, 10.0], [53.56, 10.0]]
+    far = estimate_drive({"lat": 53.55, "lon": 10.0}, {"lat": 51.45, "lon": 7.0})  # Hamburg to Essen, about 280 km
+    assert far["distance_m"] > 300000
+    assert round(far["duration_s"]) == round(20000 / 11.0 + (far["distance_m"] - 20000) / 25.0)
+
+
+def test_a_route_gives_the_car_leg_its_duration_distance_and_geometry_but_explicit_minutes_win():
+    o = option()
+    route = {"duration_s": 1500, "distance_m": 21000.0, "geometry": [[2, 2], [1.5, 1.5], [1, 1]]}
+    edit_legs(o, 3, 3, "replace", "car", "Pick up", None, route)
+    leg = o["legs"][3]
+    assert (leg["duration_s"], leg["distance_m"], leg["geometry"]) == (1500, 21000.0, route["geometry"]) and leg["label"] == "Pick up"
+    o = option()
+    edit_legs(o, 3, 3, "replace", "car", "Pick up", 10, route)
+    assert o["legs"][3]["duration_s"] == 600 and o["legs"][3]["geometry"] == []

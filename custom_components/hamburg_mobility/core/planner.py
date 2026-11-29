@@ -105,6 +105,10 @@ def _summary(legs: list[Leg], duration_s: int, transfers: int) -> str:
         elif leg.category == "bike":
             parts.append(f"{'StadtRAD' if leg.bike_kind == 'stadtrad' else 'bike'} "
                          f"{_fmt_dist(leg.distance_m)} to {to}")
+        elif leg.category == "car" and leg.provider_note == PICKUP_NOTE:
+            parts.append(f"{PICKUP_NOTE} {round(leg.duration_s / 60)} min")
+        elif leg.category == "car" and leg.provider_note == RENTAL_NOTE:
+            parts.append(f"{RENTAL_NOTE.lower()} {_fmt_dist(leg.distance_m)} to {to}")
         elif leg.category == "car":
             parts.append(f"drive {_fmt_dist(leg.distance_m)} to {to}")
         else:
@@ -173,9 +177,14 @@ def _excluded(opt: Option, exclude: frozenset) -> bool:
 _RESTRICTED_WALK_S = 30 * 60
 
 
+LONG_TRIP_M = 50_000  # rural ends of a long trip need longer walks than the server default
+_BIKE_PARK_PRE_S = 30 * 60
+
+
 async def _transit(client, o, d, when, arrive_by, profile, modes=None) -> list[Option]:
+    long = haversine_m(o.lat, o.lon, d.lat, d.lon) > LONG_TRIP_M
     res = await client.plan(o, d, when, arrive_by, transit_modes=modes,
-                            max_prepost_s=_RESTRICTED_WALK_S if modes else None)
+                            max_prepost_s=_RESTRICTED_WALK_S if modes or long else None)
     return [_make_option("transit", legs, profile) for legs in res.itineraries if _has_transit(legs)]
 
 
@@ -376,39 +385,24 @@ def _bike_parking(stop: str) -> dict:
     return {"stop": stop, "secured": None, "bookable_daily": False}
 
 
-def _bike_park_option(bt: Option, stations: list[GbfsStation] | None, profile: Profile,
-                      when: datetime, arrive_by: bool) -> Option | None:
-    """Ride to the first rail stop, lock the own bike there, finish on foot or with a StadtRAD."""
-    legs = copy.deepcopy(bt.legs)
-    first = legs[0]
-    rest = legs[1:]
-    if first.category != "bike" or not rest or any(l.category == "bike" for l in rest[:-1]):
-        return None
-    first.carries_bike = False
-    last = rest[-1]
-    egress: list[Leg] = []
-    if last.category == "bike":
-        rest = rest[:-1]
-        a, b = last.from_place, last.to_place
-        if haversine_m(a.lat, a.lon, b.lat, b.lon) * _DETOUR < _SHORT_BIKE_M:
-            egress = [_estimate_leg(a, b, T_ZERO, profile, False)]
-        elif not (stations and (egress := _ride_chain(a, b, stations, profile, STADTRAD_CAMBIO_M,
-                                                      STADTRAD_ORIGIN_M))):
-            return None
-    for l in rest:
-        l.carries_bike, l.bike_kind = False, None
-    if not rest:
-        return None
-    t = rest[-1].end
-    for l in egress:
-        _shift(l, t)
-        t = l.end
-    new = [first, *rest, *egress]
-    if (not arrive_by and new[0].start < when) or (arrive_by and new[-1].end > when):
-        return None
-    opt = _make_option("bike_park", new, profile)
-    opt.bike_parking = _bike_parking(rest[0].from_place.name)
-    return opt
+async def _bike_park(client, o, d, when, arrive_by, profile, modes) -> list[Option]:
+    """Ride to the first stop, lock the bike(s) there, travel on without them (buses are fine)."""
+    res = await client.plan(o, d, when, arrive_by, pre_modes="BIKE", post_modes="WALK",
+                            max_prepost_s=_BIKE_PARK_PRE_S, transit_modes=modes)
+    out = []
+    for legs in res.itineraries:
+        if len(legs) < 2 or legs[0].category != "bike" or not _has_transit(legs) \
+                or any(l.category == "bike" for l in legs[1:]):
+            continue
+        for l in legs:
+            l.carries_bike, l.bike_kind = False, None
+        legs[0].bike_kind = profile.bike  # ridden, then locked at the first stop
+        if (not arrive_by and legs[0].start < when) or (arrive_by and legs[-1].end > when):
+            continue
+        opt = _make_option("bike_park", legs, profile)
+        opt.bike_parking = _bike_parking(legs[1].from_place.name)
+        out.append(opt)
+    return out
 
 
 def _stadtrad_transit_option(bt: Option, stations: list[GbfsStation], profile: Profile,
@@ -595,6 +589,8 @@ async def _plan_segment(session, client, google, contact, cambio, o: Place, d: P
         tasks["bike"] = _bike(client, o, d, when, arrive_by, profile)
     if profile.bike in ("bike", "cargo_bike") and (bt := _transit_modes(exclude, _BIKE_TRANSIT_MODES)) != "":
         tasks["bike_transit"] = _bike_transit(client, o, d, when, arrive_by, profile, bt)
+    if profile.bike in ("bike", "cargo_bike") and (pm := _transit_modes(exclude, None)) != "":
+        tasks["bike_park"] = _bike_park(client, o, d, when, arrive_by, profile, pm)
     if "car_share" in exclude:
         pass
     elif first:
@@ -626,11 +622,6 @@ async def _plan_segment(session, client, google, contact, cambio, o: Place, d: P
         options += [s for x in options if x.strategy == "bike_transit"
                     if (s := _stadtrad_transit_option(x, stadtrad, profile, when, arrive_by))]
 
-    if profile.bike == "bike" or _two_bikes(profile):
-        # children cannot ride a StadtRAD, so a family walks the last leg or gets no bike_park
-        park_stations = None if _two_bikes(profile) else stadtrad
-        options += [s for x in options if x.strategy == "bike_transit"
-                    if (s := _bike_park_option(x, park_stations, profile, when, arrive_by))]
 
     seen: set = set()  # MOTIS returns the same trip more than once when pages overlap
     options = [x for x in options if (k := (x.strategy, x.summary, x.start)) not in seen and not seen.add(k)]
@@ -785,6 +776,8 @@ async def plan_trip_result(
         if not options:
             notes.append(f"stop {n}: no matching connection after the stay")
     by_end = arrive_by and not via  # with stops the trip is ranked by its final arrival
+    if haversine_m(o.lat, o.lon, d.lat, d.lon) > LONG_TRIP_M and "car_share" not in ex:
+        options += await _extra_options(options, profile, d, google, when, arrive_by)
     options = _select(options, when, by_end, notes, max_options)
     if any(_is_ride(l) for x in options for l in x.legs if not _has_stay(x)):
         options = await _route_stadtrad(client, options, when, by_end)
@@ -793,6 +786,107 @@ async def plan_trip_result(
     for i, opt in enumerate(options, 1):
         opt.id = f"{opt.strategy}-{i}"
     return TripResult(options, o, d, notes, return_at)
+
+
+PICKUP_NOTE = "Pick up?"
+RENTAL_NOTE = "Rental car"
+_PICKUP_WAIT_S = 5 * 60
+_RENTAL_WAIT_S = 15 * 60
+_TAIL_MIN_S = 15 * 60
+_RENTAL_WALK_MPS = 1.25
+MAX_EXTRA_ROUTES = 2  # Google drives per kind (pick-up, rental) and plan
+MAX_RENTAL_SEARCHES = 2
+
+
+class _Drives:
+    """Car legs for the extra options: Google at most `limit` times, once per start and end, else an estimate."""
+
+    def __init__(self, google: GoogleClient | None, limit: int = MAX_EXTRA_ROUTES) -> None:
+        self._google, self._limit, self._calls, self._cache = google, limit, 0, {}
+
+    async def leg(self, a: Place, b: Place, start: datetime, note: str) -> Leg:
+        key = (a.name, b.name)
+        if key not in self._cache:
+            route = None
+            if self._google and self._calls < self._limit:
+                self._calls += 1
+                route = await _google_car_leg(self._google, a, b, start)
+            self._cache[key] = route
+        if route := self._cache[key]:
+            car = _shift(copy.deepcopy(route), start)
+        else:
+            dist = haversine_m(a.lat, a.lon, b.lat, b.lon) * _DETOUR
+            near = min(dist, _CITY_M)
+            dur = int(near / _CAR_MPS + (dist - near) / _MOTORWAY_MPS)
+            car = Leg(mode="CAR", category="car", start=start, end=start + timedelta(seconds=dur), duration_s=dur,
+                      distance_m=dist, from_place=a, to_place=b, geometry=[[a.lat, a.lon], [b.lat, b.lon]])
+        car.provider_note = note
+        return car
+
+
+def _train_stops(opt: Option) -> list[int]:
+    """Indexes of the last long-distance or regional rail leg and of the long-distance leg before it."""
+    rail = [i for i, l in enumerate(opt.legs) if l.category in ("long_distance", "regional_rail")]
+    if not rail:
+        return []
+    last = rail[-1]
+    prev = [i for i in rail[:-1] if opt.legs[i].category == "long_distance"]
+    return [last, *prev[-1:]]
+
+
+def _extra(opt: Option, legs: list[Leg], profile: Profile, **fields) -> Option:
+    new = _make_option(opt.strategy, legs, profile)
+    new.variant, new.availability, new.bike_parking = opt.variant, opt.availability, opt.bike_parking
+    new.bikes, new.stadtrad_for_second_adult = opt.bikes, opt.stadtrad_for_second_adult
+    for k, v in fields.items():
+        setattr(new, k, v)
+    return new
+
+
+async def _extra_options(options: list[Option], profile: Profile, d: Place, google: GoogleClient | None,
+                         when: datetime, arrive_by: bool) -> list[Option]:
+    """Long trips with a rural end: a pick-up car instead of the tail after the last long-distance train,
+    and rental cars near that stop or the one before it."""
+    cands = [(o, [i for i in _train_stops(o)]) for o in options
+             if not any(l.category in ("car", "stay") for l in o.legs)]
+    cands = [(o, idx) for o, idx in cands if idx]
+    pick, rent = _Drives(google), _Drives(google)
+    rentals: dict[str, list[Place]] = {}
+    searches = 0
+    if google:  # last stops first: they matter most when the budget is short
+        stops = [o.legs[i].to_place for rank in (0, 1) for o, idx in cands if len(idx) > rank for i in [idx[rank]]]
+        for st in stops:
+            if st.name in rentals or searches >= MAX_RENTAL_SEARCHES:
+                continue
+            searches += 1
+            try:
+                rentals[st.name] = await google.car_rentals_near(st.lat, st.lon)
+            except GoogleError as err:
+                _LOGGER.warning("Google nearby search failed: %s", err)
+                rentals[st.name] = []
+    out: list[Option] = []
+    for o, idx in cands:
+        for rank, i in enumerate(idx):
+            train = o.legs[i]
+            if (o.legs[-1].end - train.end).total_seconds() <= _TAIL_MIN_S:
+                continue
+            head, stop = copy.deepcopy(o.legs[: i + 1]), train.to_place
+            # pick-up at the last train stop and at the long-distance stop before it
+            car = await pick.leg(stop, d, train.end + timedelta(seconds=_PICKUP_WAIT_S), PICKUP_NOTE)
+            out.append(_extra(o, [*head, car], profile, speculative=True))
+            if rentals.get(stop.name):
+                hit = min(rentals[stop.name], key=lambda p: haversine_m(stop.lat, stop.lon, p.lat, p.lon))
+                walk = _estimate_leg(stop, hit, train.end, profile, False)
+                walk.duration_s = int(walk.distance_m / _RENTAL_WALK_MPS)
+                walk.end = walk.start + timedelta(seconds=walk.duration_s)
+                car = await rent.leg(hit, d, walk.end + timedelta(seconds=_RENTAL_WAIT_S), RENTAL_NOTE)
+                legs = [*head, walk, car]
+                opt = _extra(o, legs, profile, rental={"station": stop.name, "name": hit.name})
+                if profile.children:
+                    opt.warnings.append(RuleResult("rental_child_seats", "warning", len(legs) - 1,
+                                                   "Child seats needed for the rental car."))
+                out.append(opt)
+    return [x for x in out if not (arrive_by and x.end > when) and not (not arrive_by and x.start < when)]
 
 
 def _has_stay(opt: Option) -> bool:
@@ -877,7 +971,7 @@ def _cambio_return(leave: datetime, o: Place, d: Place) -> datetime:
 
 
 def _route_key(o: Option) -> tuple:
-    return (o.strategy, o.variant, tuple((l.category, l.line, l.from_place.name, l.to_place.name) for l in o.legs))
+    return (o.strategy, o.variant, o.speculative, tuple((l.category, l.line, l.from_place.name, l.to_place.name) for l in o.legs))
 
 
 def _select(options: list[Option], when: datetime, arrive_by: bool, notes: list[str],
@@ -889,7 +983,8 @@ def _select(options: list[Option], when: datetime, arrive_by: bool, notes: list[
 
     for o in options:
         legs = sum(1 for leg in o.legs if leg.duration_s >= _SHORT_LEG_S and leg.category != "stay")
-        o.score = offset(o) + _MODE_PENALTY_S.get(o.strategy, 0) + _LEG_PENALTY_S * max(0, legs - 1)
+        mode = "car_share" if o.speculative or o.rental else o.strategy
+        o.score = offset(o) + _MODE_PENALTY_S.get(mode, 0) + _LEG_PENALTY_S * max(0, legs - 1)
         if o.bike_parking and o.bike_parking["secured"]:
             o.score -= _HUB_BONUS_S
     broken = [o for o in options if o.violations]
@@ -908,6 +1003,12 @@ def _select(options: list[Option], when: datetime, arrive_by: bool, notes: list[
                      f"({', '.join(sorted({v.rule_id for o in broken for v in o.violations}))})")
     if not valid:
         return []
+    # Pick-up and rental options are extras: slot 5 and 6, never part of the top four.
+    extras = [next((o for o in valid if o.speculative), None), next((o for o in valid if o.rental), None)]
+    extras = [e for e in extras if e]
+    valid = [o for o in valid if not o.speculative and not o.rental]
+    if not valid:
+        return extras
     picked = [min(valid, key=offset)]
     bike = [o for o in valid if o.strategy == "bike" and o.duration_s <= BIKE_ONLY_MAX_S]
     if bike and bike[0] not in picked:
@@ -933,7 +1034,9 @@ def _select(options: list[Option], when: datetime, arrive_by: bool, notes: list[
             picked.remove(max(drop, key=lambda x: x.score))
         picked.append(sib)
         keep.append(sib)
-    return sorted(picked, key=lambda o: o.score)
+    best = min(offset(o) for o in valid)
+    front = sorted((e for e in extras if offset(e) < best), key=offset)  # an extra that beats every plain option
+    return front + sorted(picked, key=lambda o: o.score) + [e for e in extras if e not in front]
 
 
 async def plan_trip(session, origin, destination, when, arrive_by=False, profile="alone",

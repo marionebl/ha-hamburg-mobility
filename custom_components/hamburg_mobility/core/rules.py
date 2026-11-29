@@ -95,7 +95,7 @@ def check_option(option: Option, profile: Profile) -> tuple[list[RuleResult], li
         if cargo:
             add(
                 "violation", "cargo_bike_excluded", i,
-                f"Cargo bikes and trailers are excluded from all HVV vehicles ({label}).",
+                f"Cargo bikes and trailers cannot board trains, buses or ferries ({label}).",
             )
 
         if leg.category in RESTRICTED_CATEGORIES and not cargo:

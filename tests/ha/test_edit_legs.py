@@ -74,3 +74,65 @@ async def test_edit_errors(hass, setup, call):
         await call("edit_legs", option_id=stored["id"], first_leg=2, last_leg=1, action="remove")
     with pytest.raises(ServiceValidationError, match="mode"):
         await call("edit_legs", option_id=stored["id"], first_leg=0, last_leg=0, action="replace")
+
+
+ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes"
+AIR = "https://airquality.googleapis.com/v1/currentConditions:lookup"
+KEY = "AIza-SERVER-SECRET"
+
+
+def _route_posts(api):
+    return [c.kwargs for (m, u), calls in api.requests.items() if m == "POST" and str(u) == ROUTES for c in calls]
+
+
+async def test_car_without_duration_uses_google_routes_with_traffic_and_its_polyline(hass, setup, call, api):
+    from conftest import fixture
+    api.post(AIR, payload=fixture("google_air_quality.json"), repeat=True)
+    entry = await setup({"google_server_api_key": KEY})
+    res = await call("plan_trip", **PLAN, profile="alone")
+    stored = next(o for o in entry.runtime_data.last_plan["options"] if len(o["legs"]) >= 3)
+    n = len(stored["legs"])
+    api.post(ROUTES, payload=fixture("google_routes_drive.json"), repeat=True)
+    before = len(_route_posts(api))
+    await call("edit_legs", option_id=stored["id"], first_leg=n - 1, last_leg=n - 1, action="replace", mode="car", label="Pick up")
+    new = stored["legs"][-1]
+    assert (new["category"], new["label"], new["duration_s"], new["distance_m"]) == ("car", "Pick up", 1320, 14250.0)  # 22 min from Google
+    assert len(new["geometry"]) >= 2 and new["geometry"][0] != new["geometry"][-1]  # Google's polyline
+    posts = _route_posts(api)[before:]
+    assert len(posts) == 1 and posts[0]["json"]["routingPreference"] == "TRAFFIC_AWARE" and posts[0]["json"]["departureTime"].endswith("Z")
+    assert stored["end"] == new["end"]
+
+
+async def test_car_without_duration_falls_back_to_the_straight_line_estimate(hass, setup, call):
+    from custom_components.hamburg_mobility.core.geo import haversine_m
+    entry = await setup()  # no server key
+    await call("plan_trip", **PLAN, profile="alone")
+    stored = next(o for o in entry.runtime_data.last_plan["options"] if len(o["legs"]) >= 3)
+    n = len(stored["legs"])
+    a, b = stored["legs"][n - 2]["from_place"], stored["legs"][n - 1]["to_place"]
+    road = haversine_m(a["lat"], a["lon"], b["lat"], b["lon"]) * 1.3
+    expect = min(road, 20000) / 11.0 + max(road - 20000, 0) / 25.0
+    await call("edit_legs", option_id=stored["id"], first_leg=n - 2, last_leg=n - 1, action="replace", mode="car", label="Pick up")
+    new = stored["legs"][-1]
+    assert new["duration_s"] == max(1, round(expect / 60)) * 60 and round(new["distance_m"]) == round(road)
+    assert new["geometry"] == [[a["lat"], a["lon"]], [b["lat"], b["lon"]]]
+
+
+async def test_a_failing_google_call_falls_back_and_other_modes_keep_the_span_default(hass, setup, call, api):
+    from conftest import fixture
+    api.post(AIR, payload=fixture("google_air_quality.json"), repeat=True)
+    entry = await setup({"google_server_api_key": KEY})
+    await call("plan_trip", **PLAN, profile="alone")
+    stored = next(o for o in entry.runtime_data.last_plan["options"] if len(o["legs"]) >= 3)
+    n = len(stored["legs"])
+    api.post(ROUTES, status=500, payload={}, repeat=True)
+    await call("edit_legs", option_id=stored["id"], first_leg=n - 1, last_leg=n - 1, action="replace", mode="car")
+    assert stored["legs"][-1]["duration_s"] > 0 and len(stored["legs"][-1]["geometry"]) == 2  # the estimate
+    await call("reset_legs", option_id=stored["id"])
+    span = round((__import__("datetime").datetime.fromisoformat(stored["legs"][-1]["end"]) - __import__("datetime").datetime.fromisoformat(stored["legs"][-1]["start"])).total_seconds() / 60) * 60
+    before = len(_route_posts(api))
+    await call("edit_legs", option_id=stored["id"], first_leg=n - 1, last_leg=n - 1, action="replace", mode="walk")
+    assert stored["legs"][-1]["duration_s"] == span and len(_route_posts(api)) == before  # no routing without mode car
+    await call("reset_legs", option_id=stored["id"])
+    await call("edit_legs", option_id=stored["id"], first_leg=n - 1, last_leg=n - 1, action="replace", mode="car", duration_min=25)
+    assert stored["legs"][-1]["duration_s"] == 1500 and stored["legs"][-1]["geometry"] == [] and len(_route_posts(api)) == before  # explicit minutes win

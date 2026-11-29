@@ -77,6 +77,7 @@ def profile_for(adults: int, booster_children: int, seat_children: int) -> Profi
         if (p.adults, p.booster_children, p.seat_children) == counts:
             return p
     children = booster_children + seat_children
-    bike = "cargo_bike" if adults >= 2 and children else "bike"
-    count = 2 if bike == "cargo_bike" else 1 if children else adults  # cargo bike plus the normal bike
+    # A seat child rides in the cargo bike; a booster child fits the normal bike. A second adult brings the normal bike.
+    bike = "cargo_bike" if seat_children else "bike"
+    count = adults
     return Profile("custom", adults, booster_children, seat_children, bike, count)

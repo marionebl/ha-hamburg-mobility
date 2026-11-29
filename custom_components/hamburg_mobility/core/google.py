@@ -21,6 +21,8 @@ AUTOCOMPLETE_URL = "https://places.googleapis.com/v1/places:autocomplete"
 PLACE_DETAILS_URL = "https://places.googleapis.com/v1/places/"
 PLACE_DETAILS_MASK = "displayName,location,types"
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
+NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby"
+RENTAL_RADIUS_M = 600.0
 AIR_QUALITY_URL = "https://airquality.googleapis.com/v1/currentConditions:lookup"
 # Smallest masks that carry what we use; displayName + location bill as Text Search Pro.
 PLACES_MASK = "places.displayName,places.location"
@@ -31,6 +33,7 @@ _PLACE_ID = re.compile(r"[A-Za-z0-9_-]{1,300}")
 _PLACE_TTL_S = 24 * 3600
 _PLACE_CACHE: dict[str, tuple[float, Place | None]] = {}  # module level: survives client re-creation
 _PLACE_TYPES: dict[str, list[str]] = {}  # place id -> Google types, filled by place_details
+_RENTAL_CACHE: dict[tuple[float, float], tuple[float, list[Place]]] = {}  # 24 h, like places
 _TIMEOUT = aiohttp.ClientTimeout(total=20)
 
 
@@ -164,6 +167,26 @@ class GoogleClient:
                 decode_polyline(route["polyline"]["encodedPolyline"], 5))  # Google: precision 5
         except (KeyError, TypeError, ValueError, AttributeError) as err:
             raise GoogleError("Google routes returned an unexpected shape") from err
+
+    async def car_rentals_near(self, lat: float, lon: float) -> list[Place]:
+        """Up to 3 car rental places within 600 m (Nearby Search), cached for 24 h."""
+        key = (round(lat, 3), round(lon, 3))
+        cached = _RENTAL_CACHE.get(key)
+        if cached and _time.monotonic() - cached[0] < _PLACE_TTL_S:
+            return cached[1]
+        data = await self._post(NEARBY_URL, {
+            "includedTypes": ["car_rental"], "maxResultCount": 3, "languageCode": "de",
+            "locationRestriction": {"circle": {"center": {"latitude": lat, "longitude": lon},
+                                               "radius": RENTAL_RADIUS_M}},
+        }, PLACES_MASK)
+        try:
+            found = [Place((h.get("displayName") or {}).get("text") or "Car rental",
+                           float(h["location"]["latitude"]), float(h["location"]["longitude"]))
+                     for h in data.get("places") or []]
+        except (KeyError, TypeError, ValueError) as err:
+            raise GoogleError("Google places returned an unexpected shape") from err
+        _RENTAL_CACHE[key] = (_time.monotonic(), found)
+        return found
 
     async def air_quality(self, lat: float, lon: float) -> dict[str, Any]:
         data = await self._post(AIR_QUALITY_URL, {

@@ -202,6 +202,11 @@
   .hm .saved-item { border: 1px solid rgba(128,128,128,.35); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
   .hm .saved-item .name { font-weight: 600; }
   .hm .route-group .group-title { font-size: 12px; opacity: .75; margin: 6px 0 4px; text-transform: none; }
+  .hm .also-possible { font-size: 12px; opacity: .75; margin: 10px 0 6px; padding-top: 8px; border-top: 1px solid rgba(128,128,128,.35); }
+  .hm .extra-badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px; margin-right: 8px; border-radius: 8px; border: 1px solid currentColor; opacity: .75; vertical-align: middle; }
+  .hm .pickup-row { margin: 2px 0 6px 0; }
+  .hm .pickup { min-height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--c, #1e88e5); background: transparent; color: var(--c, #1e88e5); font-size: 13px; }
+  .hm .pickup:disabled { opacity: .5; }
   .hm .discard-row { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
   .hm .discard-row button { min-height: 32px; }
   .hm .saved-item .when { font-size: 12px; opacity: .75; }
@@ -681,6 +686,14 @@
     + '<rect x="3.4" y="11.5" width="5.2" height="8" rx="2.4"/><rect x="9.2" y="10" width="5.6" height="10" rx="2.6"/><rect x="15.4" y="11.5" width="5.2" height="8" rx="2.4"/>';
   const setAttrs = (el, attrs) => { for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
   const newToken = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random()}`.replace(/\D/g, ""));
+  // "<Adult> & Kids" when the party is exactly one adult plus every non-adult member (there is at least one); else the names as a list.
+  function partyText(names, members) {
+    const kind = (n) => (members.find((m) => m.name === n) || {}).kind;
+    const adults = names.filter((n) => kind(n) === "adult");
+    const kids = members.filter((m) => m.kind !== "adult");
+    if (adults.length === 1 && kids.length && names.length === 1 + kids.length && kids.every((m) => names.includes(m.name))) return `${adults[0]} & Kids`;
+    return names.join(", ");
+  }
   const SUGGEST_MIN = 3, SUGGEST_DELAY_MS = 300, MAX_STOPS = 2;
 
   // Trip form: persistent (the option list is redrawn, the form is not). planTrip(service_data) returns the service response.
@@ -1018,7 +1031,7 @@
       const on = members.filter((m) => chosen.has(m.name));
       figs.replaceChildren(...on.map(figure));
       const modes = modesOff.size ? `${MODES.length - modesOff.size} of ${MODES.length} modes` : "All modes";
-      sumTxt.textContent = (members.length ? on.map((m) => m.name).join(", ") : profile.selectedOptions[0].textContent) + ` · ${modes}`;
+      sumTxt.textContent = (members.length ? partyText(on.map((m) => m.name), members) : profile.selectedOptions[0].textContent) + ` · ${modes}`;
     }
     function setFold(open, remember) {
       pm.classList.toggle("open", open); pmBody.hidden = !open; pmSum.setAttribute("aria-expanded", String(open));
@@ -1376,6 +1389,24 @@
       return box;
     }
 
+    // "Pick up" after a long-distance or regional train ride that has more legs after it: the rest of the trip becomes one car leg
+    // (the backend estimates the drive). Reset brings the original legs back.
+    function pickUp(opt, idx) {
+      const leg = opt.legs[idx];
+      if (!opts.editLegs || !leg || opt.speculative || !["long_distance", "regional_rail"].includes(leg.category) || idx >= opt.legs.length - 1
+        || opt.legs.slice(idx + 1).every((l) => l.edited)) return null; // nothing left to replace once the rest is an edited leg
+      const err = h("span", { class: "pickup-err fb-err" });
+      const b = h("button", { type: "button", class: "pickup", title: `Picked up at ${leg.to_place.name}` }, "Pick up");
+      b.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (b.disabled) return;
+        b.disabled = true; err.textContent = "";
+        try { await opts.editLegs({ option_id: opt.id, first_leg: idx + 1, last_leg: opt.legs.length - 1, action: "replace", mode: "car", label: "Pick up" }); }
+        catch (x) { err.textContent = (x && x.message) || String(x); b.disabled = false; }
+      });
+      return h("div", { class: "pickup-row" }, b, err);
+    }
+
     // Mode icons and line badges; Google leaves out walks under 2 minutes.
     function chipRow(opt) {
       const row = h("div", { class: "chips" });
@@ -1402,7 +1433,7 @@
       const ride = opt.legs.find(isTransit);
       if (ride) return `${time(ride.start)} from ${ride.from_place.name}`;
       const main = opt.legs.reduce((a, b) => (b.duration_s > a.duration_s ? b : a));
-      return main.edited ? editedName(main) : `${main.category === "car" ? "Drive" : bikeName(main)} · ${km(main.distance_m)}`;
+      return main.edited ? editedName(main) : carLabel(opt, main) ? `${carLabel(opt, main)} · ${km(main.distance_m)}` : `${main.category === "car" ? "Drive" : bikeName(main)} · ${km(main.distance_m)}`;
     }
 
     // One bullet per leg instead of a comma-separated sentence: mode icon (line badge for transit), then the text.
@@ -1416,6 +1447,7 @@
         const [main, took] = isTransit(leg) ? [to, `${dur(leg.duration_s)}`]
           : leg.category === "stay" ? [`Stop at ${leg.from_place.name}`, leg.duration_s >= 60 ? dur(leg.duration_s) : ""]
           : leg.edited ? [editedName(leg), `${dur(leg.duration_s)}`]
+          : carLabel(opt, leg) ? [carLabel(opt, leg), `${dur(leg.duration_s)}`]
           : leg.category === "walk" ? [`Walk ${km(leg.distance_m)}`, `${dur(leg.duration_s)}`]
           : isStadtrad(leg) ? [`StadtRAD ${leg.from_place.name} → ${leg.to_place.name}`, `${dur(leg.duration_s)}`] // both docks; distance in the tooltip
           : [`${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to}`, `${dur(leg.duration_s)}`];
@@ -1424,7 +1456,7 @@
         ul.append(h("li", {},
           h("div", { class: "lrow" }, mark, " ", h("span", { class: "ltext", title: isStadtrad(leg) ? `${main} · ${km(leg.distance_m)} · ${took}` : `${main} · ${took}` }, main),
             h("span", { hidden: true }, " · "), h("span", { class: "ldur" }, took), leg.edited ? h("span", { class: "pencil" }, svgIcon(PENCIL)) : null, idx === opt.hmPick ? modePick(opt) : null),
-          fate.has(leg) ? bikeNote(fate.get(leg)) : null));
+          fate.has(leg) ? bikeNote(fate.get(leg)) : null, pickUp(opt, idx)));
         const sr = opt.stadtrad_for_second_adult; // the second adult's StadtRAD ride, one bullet in the style of other StadtRAD rides
         if (sr && twoBikes(opt, leg) && !opt.legs.slice(0, idx).some((l) => twoBikes(opt, l))) {
           const text = `StadtRAD ${sr.from} → ${sr.to}`;
@@ -1448,6 +1480,8 @@
     }
 
     const MODE_NAME = { CAR: "Drive", WALK: "Walk", BIKE: "Bike", TAXI: "Taxi", OTHER: "Other" };
+    // A car leg of a speculative ("Pick up?") or rental option shows its label with the car icon, without the pencil.
+    const carLabel = (opt, leg) => (leg.category === "car" && !leg.edited && (leg.label || (opt.rental ? `Rental car · ${opt.rental.name}` : null))) || null;
     const editedName = (leg) => leg.label || MODE_NAME[leg.mode] || "Other";
     const bikeName = (leg) => ({ cargo_bike: "Cargo bike", stadtrad: "StadtRAD" }[leg.bike_kind] || "Bike");
 
@@ -1468,6 +1502,8 @@
           what = [`Stop at ${leg.from_place.name}${leg.duration_s >= 60 ? ` · ${dur(leg.duration_s)}` : ""}`];
         } else if (leg.edited) {
           what = [`${editedName(leg)} · ${dur(leg.duration_s)} `, h("span", { class: "pencil" }, svgIcon(PENCIL))];
+        } else if (carLabel(opt, leg)) {
+          what = [`${carLabel(opt, leg)} · ${dur(leg.duration_s)}`];
         } else {
           const label = leg.category === "walk" ? "Walk" : leg.category === "car" ? "Drive" : bikeName(leg);
           what = [isStadtrad(leg) ? `StadtRAD ${leg.from_place.name} → ${leg.to_place.name} · ${dur(leg.duration_s)}` : `${label} ${km(leg.distance_m)} · ${dur(leg.duration_s)}`];
@@ -1481,6 +1517,8 @@
           h("span", {}), h("span", { class: "rail" }), h("div", { class: "what", title: isStadtrad(leg) ? `${km(leg.distance_m)}` : "" }, what));
         if (editing && editing.id === opt.id) conn.addEventListener("click", (e) => { e.stopPropagation(); tapLeg(opt.id, idx); });
         steps.append(conn);
+        const pu = pickUp(opt, idx);
+        if (pu) steps.append(pu); // at the arrival stop of the ride
       });
       const last = opt.legs[opt.legs.length - 1];
       steps.append(place(last.end, last.to_place.name, last, "end"));
@@ -1502,20 +1540,27 @@
         return;
       }
       list.append(h("div", { class: "meta" },
-        `${plan.origin.name} to ${plan.destination.name}` + (plan.party ? ` (${plan.party.join(", ")})` : plan.profile ? ` (${plan.profile})` : "")));
+        `${plan.origin.name} to ${plan.destination.name}` + (plan.party ? ` (${partyText(plan.party, partyMembers)})` : plan.profile ? ` (${plan.profile})` : "")));
       if (!plan.options.length) { // a real failure; the notes (kept for the agent) only go into the tooltip
         list.append(h("div", { class: "meta no-trip", title: (plan.notes || []).join("\n") }, "No trip found"));
         return;
       }
       cardPaint.clear();
+      // Options keep the server's order. Extras (speculative, rental) in the trailing run get the "Also possible" divider;
+      // an extra further up (it arrives earlier than the normal options) has no divider but an "Extra" badge.
+      const isExtra = (o) => !!(o.speculative || o.rental);
+      let trail = plan.options.length;
+      while (trail > 0 && isExtra(plan.options[trail - 1])) trail--;
       plan.options.forEach((raw, i) => {
+        if (i === trail && trail > 0) list.append(h("div", { class: "also-possible" }, "Also possible"));
         const fb = opts.postFeedback ? feedbackUi(raw, (data.feedback || []).filter((f) => f.option_id === raw.id).reverse()) : null;
         const book = bookingUi(raw);
         const el = h("div", { class: "opt" });
         const paint = () => { // classes (selected, open) stay on the card
           const opt = effective(raw);
           el.replaceChildren(...[
-            h("div", { class: "head" }, h("span", { class: "times" }, `${time(opt.start)} – ${time(opt.end)}`), h("span", { class: "total" }, dur(opt.duration_s))),
+            h("div", { class: "head" }, h("span", { class: "times" }, `${time(opt.start)} – ${time(opt.end)}`),
+              h("span", { class: "total" }, isExtra(raw) && i < trail ? h("span", { class: "extra-badge" }, "Extra") : null, dur(opt.duration_s))),
             chipRow(opt),
             h("div", { class: "from" }, fromLine(opt),
               opt.bike_parking && opt.bike_parking.bookable_daily ? h("span", { class: "pbadge", title: "Secured bike parking, bookable daily" }, "P") : null),

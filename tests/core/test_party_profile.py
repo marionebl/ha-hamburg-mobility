@@ -24,8 +24,8 @@ def test_every_combination_of_members_gives_the_expected_profile():
                 assert p is PROFILES[named[0]]
             else:
                 children = counts[1] + counts[2]
-                assert p.bike == ("cargo_bike" if counts[0] == 2 and children else "bike")
-                assert p.bikes_count == (2 if p.bike == "cargo_bike" else 1 if children else counts[0])
+                assert p.bike == ("cargo_bike" if counts[2] else "bike")
+                assert p.bikes_count == counts[0]
     assert len(seen) == 8  # 2 x 2 x 2 count combinations with an adult
 
 
@@ -33,7 +33,7 @@ def test_named_profiles_keep_their_bike_settings():
     assert profile_for(1, 0, 0).name == "alone" and profile_for(2, 1, 1).bike == "cargo_bike"
     assert profile_for(2, 0, 0).bikes_count == 2
     custom = profile_for(1, 0, 1)
-    assert (custom.name, custom.bike, custom.bikes_count) == ("custom", "bike", 1)
+    assert (custom.name, custom.bike, custom.bikes_count) == ("custom", "cargo_bike", 1)
 
 
 def test_parse_party_members():
@@ -43,3 +43,12 @@ def test_parse_party_members():
                       ("Ada=adult, ada=seat", "duplicate_party_name")]:
         with pytest.raises(ValueError, match=code):
             parse_party_members(raw)
+
+
+def test_a_seat_child_means_the_cargo_bike():
+    # User: if the seat child tags along it is the cargo bike, which cannot go on any train.
+    for counts in [(1, 0, 1), (1, 1, 1)]:
+        p = profile_for(*counts)
+        assert (p.bike, p.bikes_count) == ("cargo_bike", 1), counts
+    assert profile_for(1, 1, 0).bike == "bike"
+    assert profile_for(2, 1, 1).bikes_count == 2 and profile_for(2, 0, 0).bike == "bike"

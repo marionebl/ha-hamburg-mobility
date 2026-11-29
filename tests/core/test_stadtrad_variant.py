@@ -257,7 +257,7 @@ async def test_routing_error_keeps_the_estimate(session, api, monkeypatch):
 async def test_plan_calls_stay_within_base_plus_four_routes(session, api):
     api.state["cambio"] = SMALL
     await _plan_trip_result(session, ORIGIN, "Blankenese", TUE_PEAK, False, "alone", stadtrad=BT_ALL + STATIONS)
-    assert len(api.calls) <= 4 + 4
+    assert len(api.calls) <= 5 + 4
 
 
 # --- bike_park: lock the own bike at the first rail stop ------------------------------------------
@@ -296,14 +296,11 @@ async def test_bike_park_at_a_secured_hub(session, api, monkeypatch):
     assert park.bike_parking == {"stop": "Hamburg Hauptbahnhof", "secured": 320, "bookable_daily": True}
 
 
-async def test_bike_park_long_egress_uses_stadtrad_or_gives_up(session, api, monkeypatch):
+async def test_bike_park_finishes_on_foot_even_when_the_destination_is_far(session, api, monkeypatch):
     _tweak(monkeypatch, far_end=True)
     end = [BT_STOP2, GbfsStation("s5", "Far Rack", 53.5995, 9.8065, 1, 4)]
     park = (await _bt(session, stations=end))["bike_park"][0]
-    assert [l.category for l in park.legs] == ["bike", "s_bahn", "walk", "bike", "walk"]
-    assert park.legs[3].bike_kind == "stadtrad" and not park.legs[3].carries_bike
-    assert "bike_park" not in await _bt(session, stations=None)
-    assert "bike_park" not in await _bt(session, stations=[BT_START])
+    assert [l.category for l in park.legs] == ["bike", "s_bahn", "walk"]  # no StadtRAD egress in this query
 
 
 async def test_bike_park_needs_an_own_bike(session, api):
@@ -313,7 +310,7 @@ async def test_bike_park_needs_an_own_bike(session, api):
 
 async def test_bike_park_adds_no_plan_calls(session, api):
     await _plan_trip_result(session, "Hoheluftbrücke", "Blankenese", TUE_PEAK, False, "alone")
-    assert len(api.calls) == 4
+    assert len(api.calls) == 5
 
 
 def test_secured_hub_ranks_ahead_of_free_racks():

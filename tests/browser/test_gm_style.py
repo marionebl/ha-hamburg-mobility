@@ -22,7 +22,7 @@ pytestmark = pytest.mark.skipif(not (pathlib.Path(CHROME).exists() and LEAFLET.e
 
 
 def _leg(cat, mins, a, b, from_name, to_name, start, **kw):
-    mode = {"walk": "WALK", "bike": "BIKE", "car": "CAR", "u_bahn": "SUBWAY", "s_bahn": "SUBURBAN", "bus": "BUS", "regional_rail": "REGIONAL_RAIL"}[cat]
+    mode = {"walk": "WALK", "bike": "BIKE", "car": "CAR", "u_bahn": "SUBWAY", "s_bahn": "SUBURBAN", "bus": "BUS", "regional_rail": "REGIONAL_RAIL", "long_distance": "HIGHSPEED_RAIL"}[cat]
     h, m = divmod(start, 60)
     eh, em = divmod(start + mins, 60)
     leg = {"mode": mode, "category": cat, "start": f"2026-12-05T{h:02d}:{m:02d}:00+01:00", "end": f"2026-12-05T{eh:02d}:{em:02d}:00+01:00",

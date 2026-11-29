@@ -149,3 +149,33 @@ def test_screenshot_folded_row_and_chip_dark(browser):
     _choose_zone(page, "sch", "School")
     if os.environ.get("HM_SHOT_DIR"):
         page.locator("form.trip").screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_party_fold.png")
+
+
+def _summary_names(page):
+    return page.locator(".pm-sum .txt").inner_text().split(" · ")[0]
+
+
+def _pick(page, names):
+    for n in ("Ada", "Ben", "Cleo", "Dov"):
+        on = page.locator(".member", has_text=n).evaluate("e => e.classList.contains('on')")
+        if on != (n in names):
+            page.locator(".member", has_text=n).click()
+
+
+def test_party_summary_shortens_one_adult_plus_all_kids_to_adult_and_kids(browser):
+    page = _go(browser, folded=True)
+    page.click(".pm-sum")
+    for names, text in ((["Ada", "Cleo", "Dov"], "Ada & Kids"), (["Ben", "Cleo", "Dov"], "Ben & Kids"), (["Ada", "Cleo"], "Ada, Cleo"),
+                        (["Ada", "Ben", "Cleo", "Dov"], "Ada, Ben, Cleo, Dov"), (["Ada"], "Ada"), (["Cleo", "Dov", "Ada"], "Ada & Kids")):
+        _pick(page, names)
+        assert _summary_names(page) == text, (names, text)
+
+
+def test_plan_title_uses_the_same_short_form(browser):
+    data = _data()
+    page = _page(browser, dict(PLAN, party=["Ada", "Cleo", "Dov"]), data=data, user="Ada")
+    assert "(Ada & Kids)" in page.locator(".list-head ~ .meta").first.inner_text()
+    page = _page(browser, dict(PLAN, party=["Ada", "Ben", "Cleo", "Dov"]), data=data, user="Ada")
+    assert "(Ada, Ben, Cleo, Dov)" in page.locator(".list-head ~ .meta").first.inner_text()
+    page = _page(browser, dict(PLAN, party=["Ben", "Dov"]), data=data, user="Ada")
+    assert "(Ben, Dov)" in page.locator(".list-head ~ .meta").first.inner_text()

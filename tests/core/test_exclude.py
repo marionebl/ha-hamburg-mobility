@@ -76,7 +76,7 @@ async def test_transit_modes_are_asked_without_the_excluded_ones(session, api, i
 async def test_car_share_is_not_requested_at_all(session, api):
     res = await _plan(session, ["car_share"])
     assert "car_share" not in {o.strategy for o in res.options}
-    assert not any(c["directModes"] == "CAR" for c in api.calls) and len(api.calls) == 3
+    assert not any(c["directModes"] == "CAR" for c in api.calls) and len(api.calls) == 4
 
 
 async def test_excluded_strategies_cost_no_requests(session, api):

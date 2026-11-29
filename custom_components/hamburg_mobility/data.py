@@ -63,7 +63,9 @@ def home_location(hass: HomeAssistant) -> tuple[float, float]:
 def resolve_place(hass: HomeAssistant, value: str | None) -> str | tuple[float, float] | Place:
     """Free text stays text (geocoded later); "lat,lon" becomes coordinates; located entities keep their name."""
     if value is None or not value.strip():
-        return home_location(hass)
+        zone = hass.states.get("zone.home")
+        lat, lon = home_location(hass)
+        return Place(zone.name if zone is not None else "Home", lat, lon)
     text = value.strip()
     if m := _LATLON.match(text):
         return float(m[1]), float(m[2])

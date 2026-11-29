@@ -136,3 +136,10 @@ def test_utc_input_is_converted_to_berlin():
     from datetime import timezone
     # 06:30Z is 07:30 in Berlin in December
     assert is_bike_restricted(datetime(2026, 12, 1, 6, 30, tzinfo=timezone.utc))[0]
+
+
+def test_cargo_bike_on_ice_is_violation():
+    # One adult with both children rides the cargo bike; it cannot board an ICE.
+    p = PROFILES["adult_two_children"]
+    v, _ = check_option(option(leg("long_distance", "2026-12-07T08:11", minutes=163, kind=p.bike, line="ICE 1")), p)
+    assert ids(v) == ["cargo_bike_excluded"]
