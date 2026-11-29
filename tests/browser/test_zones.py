@@ -1,97 +1,134 @@
-"""Home Assistant zones on the map (invented zones): circle with radius, label, a tap opens the directions menu."""
-from test_book import _panel
-from test_gm_style import DATA, PLAN, _page, browser  # noqa: F401
+"""Home Assistant zones on the map (invented zones): a round icon marker at the zone centre, no extents; a tap opens the directions menu.
+Zones also take part in the typeahead (from one character, no request)."""
+import os
 
-ZONES = [{"id": "zone.cafe", "name": "Cafe Muster", "lat": 53.58, "lon": 9.97, "radius": 250},
-         {"id": "zone.depot", "name": "Depot", "lat": 53.61, "lon": 10.02, "radius": 80}]
+from test_book import _panel
+from test_gm_style import PLAN, _page, browser  # noqa: F401
+
+ZONES = [{"id": "zone.cafe", "name": "Cafe Muster", "lat": 53.58, "lon": 9.97, "icon": "mdi:coffee"},
+         {"id": "zone.depot", "name": "Depot", "lat": 53.61, "lon": 10.02, "icon": "mdi:warehouse"},
+         {"id": "zone.home", "name": "Home", "lat": 53.60, "lon": 9.99, "icon": "mdi:home"}]
 
 
 def _states():
     st = lambda lat, lon, r, name, **kw: {"state": "zoning", "attributes": {"latitude": lat, "longitude": lon, "radius": r, "friendly_name": name, **kw}}
-    return {"zone.cafe": st(53.58, 9.97, 250, "Cafe Muster"), "zone.depot": st(53.61, 10.02, 80, "Depot", icon="mdi:warehouse"),
+    return {"zone.cafe": st(53.58, 9.97, 250, "Cafe Muster", icon="mdi:coffee"), "zone.depot": st(53.61, 10.02, 80, "Depot"),
             "zone.quiet": st(53.5, 9.9, 40, "Quiet", passive=True), "sensor.not_a_zone": {"state": "1", "attributes": {"latitude": 1, "longitude": 2}}}
 
 
-def _circles(page):
-    return page.evaluate("""() => { const out = []; window.view.map.eachLayer((l) => { if (l instanceof L.Circle) out.push([l.options.hmZone, l.getRadius()]); }); return out.sort(); }""")
+def _dots(page):
+    return page.evaluate("[...document.querySelectorAll('.zone-dot')].map((e) => [e.dataset.zone, e.querySelector('ha-icon').getAttribute('icon'), e.title]).sort()")
 
 
-def test_leaflet_draws_each_zone_with_its_radius_and_label_below_the_routes(browser):
+def _send(page):
+    page.evaluate("window.sent = null"); page.click("button[type=submit]"); page.wait_for_function("window.sent")
+
+
+def test_leaflet_draws_one_round_icon_marker_per_zone_and_no_extents(browser):
     page = _page(browser, PLAN)
     page.evaluate("(z) => window.view.setZones(z)", ZONES)
-    assert _circles(page) == [["zone.cafe", 250], ["zone.depot", 80]]
-    assert page.locator(".zone-label").evaluate_all("els => els.map((e) => e.textContent).sort()") == ["Cafe Muster", "Depot"]
-    z = page.evaluate("""() => { const p = [...document.querySelectorAll('.leaflet-pane')].map((e) => [e.className, getComputedStyle(e).zIndex]); return Object.fromEntries(p); }""")
-    assert int(z["leaflet-pane leaflet-zones-pane"]) < int(z["leaflet-pane leaflet-overlay-pane"])
+    assert _dots(page) == [["zone.cafe", "mdi:coffee", "Cafe Muster"], ["zone.depot", "mdi:warehouse", "Depot"], ["zone.home", "mdi:home", "Home"]]
+    assert page.evaluate("(() => { let n = 0; window.view.map.eachLayer((l) => { if (l instanceof L.Circle) n++; }); return n; })()") == 0
+    assert page.locator(".zone-label").count() == 0
+    box = page.locator(".zone-dot").first.bounding_box()
+    assert 26 <= box["width"] <= 30 and abs(box["width"] - box["height"]) < 1
+    assert page.locator(".zone-dot").first.evaluate("e => getComputedStyle(e).borderRadius") in ("50%", "14px")
+    col = lambda sel: page.locator(sel).evaluate("e => getComputedStyle(e).backgroundColor")
+    assert col(".zone-dot.home") != col(".zone-dot[data-zone='zone.cafe']")
     page.evaluate("(z) => window.view.setZones(z.slice(0, 1))", ZONES)  # redrawn, not stacked
-    assert _circles(page) == [["zone.cafe", 250]] and page.locator(".zone-label").count() == 1
+    assert page.locator(".zone-dot").count() == 1
 
 
-def test_tapping_a_zone_label_offers_directions_with_the_entity_id(browser):
+def test_zone_without_icon_falls_back_to_the_map_marker_and_sits_below_the_pins(browser):
+    page = _page(browser, PLAN)
+    page.evaluate("(z) => window.view.setZones(z)", [{"id": "zone.x", "name": "X", "lat": 53.6, "lon": 9.99}])
+    assert page.locator(".zone-dot ha-icon").get_attribute("icon") == "mdi:map-marker"
+    z = page.evaluate("""() => { const o = {}; window.view.map.eachLayer((l) => { if (l.options && l.options.hmZone) o.zone = l.options.zIndexOffset; }); return o; }""")
+    assert z["zone"] < 0  # below the start/destination pins (offset 0 or higher)
+
+
+def test_tapping_a_zone_marker_offers_directions_with_the_entity_id(browser):
     page = _page(browser, PLAN)
     page.evaluate("(z) => window.view.setZones(z)", ZONES)
-    page.locator(".zone-label", has_text="Cafe Muster").click()
+    page.locator(".zone-dot[data-zone='zone.cafe']").click()
     assert page.eval_on_selector_all(".map-menu button", "els => els.map((e) => e.textContent)") == ["Directions from here", "Directions to here", "Add as stop"]
     page.get_by_role("button", name="Directions to here").click()
     assert page.input_value("input[name=destination]") == "Cafe Muster"
-    page.evaluate("window.sent = null"); page.click("button[type=submit]"); page.wait_for_function("window.sent")
+    _send(page)
     assert page.evaluate("window.sent.destination") == "zone.cafe"
-    page.locator(".zone-label", has_text="Depot").click()
+    page.locator(".zone-dot[data-zone='zone.depot']").click()
     page.get_by_role("button", name="Directions from here").click()
-    page.evaluate("window.sent = null"); page.click("button[type=submit]"); page.wait_for_function("window.sent")
+    _send(page)
     assert page.evaluate("window.sent.origin") == "zone.depot" and page.input_value("input[name=origin]") == "Depot"
-    page.locator(".zone-label", has_text="Depot").click()
+    page.locator(".zone-dot[data-zone='zone.depot']").click()
     page.get_by_role("button", name="Add as stop").click()
     assert page.locator(".stop-row input[name=stop]").input_value() == "Depot"
 
 
-def test_tapping_the_circle_works_and_a_route_above_it_still_selects(browser):
-    page = _page(browser, PLAN)
-    page.evaluate("(z) => window.view.setZones(z)", ZONES)
-    page.evaluate("""() => { window.view.map.eachLayer((l) => { if (l instanceof L.Circle && l.options.hmZone === 'zone.depot')
-        l.fire('click', { originalEvent: { clientX: 300, clientY: 300 } }); }); }""")
-    assert page.locator(".map-menu").is_visible()
-    page.keyboard.press("Escape")
-    page.evaluate("""() => { let k = 0; window.view.map.eachLayer((l) => { if (l instanceof L.Polyline && !(l instanceof L.Polygon) && !(l instanceof L.Circle) && ++k === 5)
-        l._path.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); }""")
-    assert "sel" in page.locator(".opt").nth(1).get_attribute("class") and page.locator(".map-menu").is_hidden()
-
-
-def test_google_draws_zones_and_taps_open_the_menu(browser):
+def test_google_draws_zone_markers_and_taps_open_the_menu(browser):
     page = _page(browser, PLAN, google=True)
     page.evaluate("(z) => window.view.setZones(z)", ZONES)
-    circles = page.evaluate("__g.circles.filter((c) => c.m).map((c) => [c.o.hmZone, c.o.radius, c.o.clickable, c.o.zIndex])")
-    assert sorted(circles) == [["zone.cafe", 250, True, 0], ["zone.depot", 80, True, 0]]
-    labels = page.evaluate("__g.markers.filter((m) => m.o.hmZoneLabel && m.m).map((m) => m.o.label.text).sort()")
-    assert labels == ["Cafe Muster", "Depot"]
-    page.evaluate("__g.markers.find((m) => m.o.hmZoneLabel === 'zone.cafe').h.click({ domEvent: { clientX: 300, clientY: 300 } })")
+    assert _dots(page) == [["zone.cafe", "mdi:coffee", "Cafe Muster"], ["zone.depot", "mdi:warehouse", "Depot"], ["zone.home", "mdi:home", "Home"]]
+    assert page.evaluate("(window.__g.circles || []).length") == 0
+    page.locator(".zone-dot[data-zone='zone.cafe']").click()
     page.get_by_role("button", name="Directions to here").click()
-    page.evaluate("window.sent = null"); page.click("button[type=submit]"); page.wait_for_function("window.sent")
+    _send(page)
     assert page.evaluate("window.sent.destination") == "zone.cafe"
-    page.evaluate("__g.circles.find((c) => c.o.hmZone === 'zone.depot').h.click({ domEvent: { clientX: 320, clientY: 320 } })")
-    assert page.locator(".map-menu").is_visible()
     page.evaluate("(z) => window.view.setZones(z.slice(1))", ZONES)
-    assert page.evaluate("__g.circles.filter((c) => c.m).length") == 1
+    assert page.locator(".zone-dot").count() == 2
 
 
 def test_the_panel_reads_zones_from_hass_states_and_skips_passive_ones(browser):
     page = _panel(browser, plan=PLAN, states=_states())
-    page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.zone-label').length === 2")
-    got = page.evaluate("""() => { const v = document.querySelector('hamburg-mobility-panel')._view; const out = [];
-      v.map.eachLayer((l) => { if (l.options && l.options.hmZone) out.push([l.options.hmZone, l.getRadius()]); }); return out.sort(); }""")
-    assert got == [["zone.cafe", 250], ["zone.depot", 80]]  # the passive zone and the non-zone entity are skipped
-    labels = page.evaluate("[...document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.zone-label')].map((e) => e.textContent).sort()")
-    assert labels == ["Cafe Muster", "Depot"]
+    sel = "document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.zone-dot')"
+    page.wait_for_function(f"{sel}.length === 2")
+    got = page.evaluate(f"[...{sel}].map((e) => [e.dataset.zone, e.querySelector('ha-icon').getAttribute('icon')]).sort()")
+    assert got == [["zone.cafe", "mdi:coffee"], ["zone.depot", "mdi:map-marker"]]  # passive zone and non-zone entity skipped; icon falls back
     page.evaluate("""() => { const el = document.querySelector('hamburg-mobility-panel'); const s = { ...el._hass.states }; delete s['zone.depot'];
       el.hass = { ...el._hass, states: s }; }""")
-    page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.zone-label').length === 1")
+    page.wait_for_function(f"{sel}.length === 1")
+
+
+def _type(page, name, text):
+    page.fill(f"input[name={name}]", "")
+    page.locator(f"input[name={name}]").press_sequentially(text)
+
+
+def test_typeahead_shows_matching_zones_from_one_character_without_a_request(browser):
+    page = _page(browser, PLAN)
+    page.evaluate("(z) => window.view.setZones(z)", [dict(ZONES[0], name="Cafe", id="zone.cafe"), ZONES[1]])
+    page.evaluate("window.suggestCalls = []")
+    _type(page, "destination", "ca")
+    page.wait_for_selector(".sugg-item")
+    items = page.locator(".sugg-item")
+    assert items.count() == 1 and "Cafe" in items.first.inner_text() and "Zone" in items.first.inner_text()
+    assert items.first.locator("ha-icon").get_attribute("icon") == "mdi:coffee"
+    page.wait_for_timeout(500)
+    assert page.evaluate("window.suggestCalls.length") == 0
+    _type(page, "destination", "é")  # accent- and case-insensitive: no zone has an e-accent, but "DEP" folds to Depot
+    _type(page, "destination", "DEP")
+    assert page.locator(".sugg-item").first.inner_text().startswith("Depot")
+
+
+def test_typeahead_lists_zones_before_backend_suggestions_and_choosing_one_sets_the_entity(browser):
+    page = _page(browser, PLAN)
+    page.evaluate("(z) => window.view.setZones(z)", [dict(ZONES[0], name="Cafe", id="zone.cafe")])
+    page.evaluate("window.suggestions = [{ label: 'Cafe Muster', secondary: 'Beispielweg 1, Hamburg', value: 'p1' }]; window.suggestCalls = []")
+    _type(page, "destination", "caf")
+    page.wait_for_function("window.suggestCalls.length >= 1")
+    page.wait_for_function("document.querySelectorAll('.sugg-item').length > 1")
+    texts = page.eval_on_selector_all(".sugg-item", "els => els.map((e) => e.innerText)")
+    assert texts[0].startswith("Cafe") and "Zone" in texts[0] and "Zone" not in "".join(texts[1:])
+    page.locator(".sugg-item").first.click()
+    assert page.input_value("input[name=destination]") == "Cafe"
+    _send(page)
+    assert page.evaluate("window.sent.destination") == "zone.cafe"
 
 
 def test_screenshot_zones_dark(browser):
-    import os
     page = _page(browser, PLAN, dark=True)
-    page.evaluate("(z) => window.view.setZones(z)", [dict(z, radius=z["radius"] * 40) for z in ZONES])
+    page.evaluate("(z) => window.view.setZones(z)", ZONES)
     page.evaluate("window.view.map.setView([53.595, 9.995], 12)")
-    page.locator(".zone-label", has_text="Cafe Muster").click()
+    page.locator(".zone-dot[data-zone='zone.cafe']").click()
     if os.environ.get("HM_SHOT_DIR"):
         page.screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_zones.png")

@@ -61,13 +61,13 @@ class HamburgMobilityPanel extends HTMLElement {
     if (first) this._init(); else this._syncZones();
   }
 
-  // Home Assistant zones (not the passive ones) are drawn on the map; re-read when they change.
+  // Home Assistant zones (not the passive ones) are drawn on the map as round icon markers; re-read when they change.
   _syncZones() {
     if (!this._view || !this._hass.states) return;
     const zones = Object.entries(this._hass.states)
       .filter(([id, st]) => id.startsWith("zone.") && st.attributes && !st.attributes.passive && st.attributes.latitude != null && st.attributes.longitude != null)
       .map(([id, st]) => ({ id, name: st.attributes.friendly_name || id.slice(5), lat: Number(st.attributes.latitude), lon: Number(st.attributes.longitude),
-        radius: Number(st.attributes.radius) || 100 }));
+        icon: st.attributes.icon || (id === "zone.home" ? "mdi:home" : "mdi:map-marker") }));
     const sig = JSON.stringify(zones);
     if (sig === this._zonesSig) return;
     this._zonesSig = sig;

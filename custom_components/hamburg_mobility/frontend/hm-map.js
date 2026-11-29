@@ -150,6 +150,9 @@
   .hm .return-box { margin-bottom: 8px; }
   .hm .sugg-item { padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; min-height: 36px; justify-content: center; }
   .hm .sugg-item.on, .hm .sugg-item:hover { background: rgba(128,128,128,.25); }
+  .hm .sugg-item.zone { flex-direction: row; align-items: center; gap: 10px; }
+  .hm .sugg-item .s-text { display: flex; flex-direction: column; min-width: 0; }
+  .hm .sugg-item ha-icon { --mdc-icon-size: 20px; width: 20px; height: 20px; display: flex; color: var(--secondary-text-color, #757575); flex: none; }
   .hm .s-main { font-size: 14px; }
   .hm .s-sec { font-size: 12px; opacity: .7; }
   .hm .stop-extra { display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; margin: -2px 0 6px 28px; }
@@ -160,9 +163,11 @@
   .hm .add-stop, .hm .add-return { border: 0; background: transparent; color: var(--c, #1e88e5); min-height: 32px; padding: 0; font-size: 13px; display: flex; align-items: center; gap: 6px; }
   .hm .add-stop svg, .hm .add-return svg { width: 18px; height: 18px; }
   .hm .addrow { margin: 0 0 8px 28px; }
-  .hm .zone-label { transform: translate(-50%, -50%); white-space: nowrap; font-size: 11px; line-height: 1.3; padding: 1px 7px; border-radius: 9px; cursor: pointer;
-                    background: rgba(255,255,255,.8); color: #37474f; box-shadow: 0 0 2px rgba(0,0,0,.3); }
-  .hm.dark .zone-label { background: rgba(40,40,40,.8); color: #cfd8dc; }
+  .hm .zone-dot { width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
+                  background: #5c7cfa; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); border: 2px solid #fff; box-sizing: border-box; }
+  .hm .zone-dot.home { background: #e8710a; }
+  .hm .zone-dot ha-icon { --mdc-icon-size: 16px; color: #fff; display: flex; width: 16px; height: 16px; }
+  .hm .zone-dot.gm { position: absolute; margin: 0; transform: translate(-50%, -50%); }
   .hm .map-menu { position: absolute; z-index: 1300; min-width: 170px; padding: 4px 0; border-radius: 8px; overflow: hidden;
                   background: var(--card-background-color, #fff); color: var(--primary-text-color, #202124); box-shadow: 0 2px 10px rgba(0,0,0,.45); }
   .hm .map-menu button { display: block; width: 100%; min-height: 40px; border: 0; border-radius: 0; text-align: left; padding: 0 14px; background: transparent; color: inherit; }
@@ -406,7 +411,6 @@
     const trips = L.featureGroup().addTo(map);
     const picks = L.layerGroup().addTo(map); // start and destination chosen on the map
     const pins = {};
-    map.createPane("zones").style.zIndex = 350; // below the routes
     const zoneLayer = L.layerGroup().addTo(map);
     // The panel container may get its size after mount.
     setTimeout(() => map.invalidateSize(), 0);
@@ -416,17 +420,12 @@
     return {
       map,
       clear() { trips.clearLayers(); },
-      // Home Assistant zones: a translucent circle with its radius and a name label; a tap offers directions from or to the zone.
+      // Home Assistant zones: a round marker with the zone's icon at its centre (above the routes, below the start and destination pins).
       setZones(zones, onZone) {
         zoneLayer.clearLayers();
         for (const z of zones) {
-          const tap = (e) => onZone(z, e.originalEvent && e.originalEvent.clientX, e.originalEvent && e.originalEvent.clientY);
-          L.circle([z.lat, z.lon], { radius: z.radius, pane: "zones", color: "#5c7cfa", weight: 1, fillColor: "#5c7cfa", fillOpacity: 0.12,
-            bubblingMouseEvents: false, hmZone: z.id }).on("click", tap).addTo(zoneLayer);
-          const el = document.createElement("div");
-          el.className = "zone-label"; el.textContent = z.name;
-          L.marker([z.lat, z.lon], { keyboard: false, hmZoneLabel: z.id, icon: L.divIcon({ className: "hm-zone", html: el, iconSize: [0, 0] }) })
-            .on("click", tap).addTo(zoneLayer);
+          L.marker([z.lat, z.lon], { keyboard: false, zIndexOffset: -500, hmZone: z.id,
+            icon: L.divIcon({ className: "hm-zone", html: zoneDot(z, onZone), iconSize: [0, 0] }) }).addTo(zoneLayer);
         }
       },
       // Right-click (and the long-press the panel detects) offers directions from or to a point.
@@ -531,18 +530,22 @@
         for (const o of items) o.setMap(null);
         items.length = 0;
       },
+      // The same round marker as a DOM overlay (the adapter's other markers are images).
       setZones(zones, onZone) {
         for (const o of zoneItems) o.setMap(null);
         zoneItems.length = 0;
         for (const z of zones) {
-          const tap = (e) => { const d = (e && e.domEvent) || {}; onZone(z, d.clientX, d.clientY); };
-          const circle = new gm.Circle({ center: ll(z.lat, z.lon), radius: z.radius, strokeColor: "#5c7cfa", strokeOpacity: 0.5, strokeWeight: 1,
-            fillColor: "#5c7cfa", fillOpacity: 0.12, zIndex: 0, clickable: true, hmZone: z.id });
-          circle.setMap(map); circle.addListener("click", tap);
-          const label = new gm.Marker({ position: ll(z.lat, z.lon), zIndex: 1, hmZoneLabel: z.id, title: z.name,
-            label: { text: z.name, fontSize: "11px", className: "zone-label" }, icon: { path: gm.SymbolPath.CIRCLE, scale: 0 } });
-          label.setMap(map); label.addListener("click", tap);
-          zoneItems.push(circle, label);
+          const ov = new gm.OverlayView();
+          let el = null;
+          ov.onAdd = () => { el = zoneDot(z, onZone); el.classList.add("gm"); ov.getPanes().overlayMouseTarget.append(el); };
+          ov.draw = () => {
+            const proj = ov.getProjection(), p = proj && el && proj.fromLatLngToDivPixel(ll(z.lat, z.lon));
+            if (p) { el.style.left = `${p.x}px`; el.style.top = `${p.y}px`; }
+          };
+          ov.onRemove = () => { if (el) el.remove(); el = null; };
+          ov.hmZone = z.id;
+          ov.setMap(map);
+          zoneItems.push(ov);
         }
       },
       onPoi(fn) { poiFn = fn; },
@@ -621,6 +624,20 @@
     stop: '<circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2.4"/>',
     end: '<path d="M12 3a6 6 0 0 0-6 6c0 4.5 6 11 6 11s6-6.5 6-11a6 6 0 0 0-6-6z" fill="currentColor"/><circle cx="12" cy="9" r="2.2" fill="#fff"/>',
   };
+  function zoneIcon(name) {
+    const ic = document.createElement("ha-icon");
+    ic.setAttribute("icon", name);
+    return ic;
+  }
+  // A zone on the map: a round marker with the zone's own icon (HA's <ha-icon>), its name as the tooltip.
+  function zoneDot(z, onTap) {
+    const el = document.createElement("div");
+    el.className = `zone-dot${z.id === "zone.home" ? " home" : ""}`;
+    el.title = z.name; el.dataset.zone = z.id;
+    el.append(zoneIcon(z.icon || "mdi:map-marker"));
+    el.addEventListener("click", (e) => { e.stopPropagation(); onTap(z, e.clientX, e.clientY); });
+    return el;
+  }
   function strokeIcon(markup, cls) { const svg = svgFrom(markup); svg.setAttribute("class", cls); return svg; }
   const GROUP = '<circle cx="6" cy="8" r="2.4"/><circle cx="12" cy="6" r="2.8"/><circle cx="18" cy="8" r="2.4"/>'
     + '<rect x="3.4" y="11.5" width="5.2" height="8" rx="2.4"/><rect x="9.2" y="10" width="5.6" height="10" rx="2.6"/><rect x="15.4" y="11.5" width="5.2" height="8" rx="2.4"/>';
@@ -631,6 +648,10 @@
   // Trip form: persistent (the option list is redrawn, the form is not). planTrip(service_data) returns the service response.
   // map: {setPin, clearPin}; suggest(q, token) returns [{label, secondary, value}].
   function tripForm(planTrip, map, suggest) {
+    let zoneList = []; // Home Assistant zones take part in the typeahead, no request needed
+    const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const zoneMatches = (q) => zoneList.filter((z) => fold(z.name).includes(fold(q)))
+      .map((z) => ({ label: z.name, secondary: "Zone", value: z.id, icon: z.icon || "mdi:map-marker" }));
     const saved = loadSaved();
     const fields = saved.fields || {};
     const legacy = (v) => (typeof v === "string" ? { t: v, v: null } : null);
@@ -645,8 +666,8 @@
       const box = setAttrs(h("div", { class: "sugg", hidden: true }), { role: "listbox" });
       const close = () => { box.hidden = true; box.replaceChildren(); f.items = []; f.active = -1; };
       const paint = () => box.replaceChildren(...f.items.map((it, i) => {
-        const row = setAttrs(h("div", { class: `sugg-item${i === f.active ? " on" : ""}` }, h("span", { class: "s-main" }, it.label),
-          it.secondary ? h("span", { class: "s-sec" }, it.secondary) : null), { role: "option" });
+        const text = h("span", { class: "s-text" }, h("span", { class: "s-main" }, it.label), it.secondary ? h("span", { class: "s-sec" }, it.secondary) : null);
+        const row = setAttrs(h("div", { class: `sugg-item${i === f.active ? " on" : ""}${it.icon ? " zone" : ""}` }, it.icon ? zoneIcon(it.icon) : null, text), { role: "option" });
         row.addEventListener("mousedown", (e) => { e.preventDefault(); choose(i); }); // before the input loses focus
         return row;
       }));
@@ -663,13 +684,15 @@
         f.coords = null; f.pinned = false; map.clearPin(f.kind); // typing replaces a chosen value
         f.seq++; clearTimeout(f.timer);
         const q = input.value.trim();
-        if (!suggest || q.length < SUGGEST_MIN) { close(); return; }
+        const zones = q ? zoneMatches(q) : [];
+        if (zones.length) { f.items = zones; f.active = -1; box.hidden = false; paint(); } else close();
+        if (!suggest || q.length < SUGGEST_MIN) return;
         f.timer = setTimeout(async () => {
           const mine = ++f.seq;
           let items = [];
           try { items = (await suggest(q, f.token ||= newToken())) || []; } catch (e) { items = []; }
           if (mine !== f.seq) return; // a newer keystroke or a chosen item wins
-          f.items = items.slice(0, 5); f.active = -1; box.hidden = !f.items.length; paint();
+          f.items = [...zoneMatches(q), ...items.slice(0, 5)]; f.active = -1; box.hidden = !f.items.length; paint(); // zones first
         }, SUGGEST_DELAY_MS);
       });
       input.addEventListener("keydown", (e) => {
@@ -976,6 +999,7 @@
         store();
         if (val(to)) { clearTimeout(replanTimer); run(false); }
       },
+      setZones(zones) { zoneList = zones; },
       canAddStop: () => stops.length < MAX_STOPS,
       addStop() { const st = newStop(); paintStops(); return st ? st.f.kind : null; },
       onReplan(fn) { onReplan = fn; },
@@ -1047,7 +1071,7 @@
       menu.style.left = `${Math.max(0, Math.min(cx - root.left, root.width - 190))}px`;
       menu.style.top = `${Math.max(0, Math.min(cy - root.top, root.height - 140))}px`;
     }
-    const showZones = (zones) => view.setZones(zones || [], (z, cx, cy) => { if (trip) openMenu(z.lat, z.lon, cx, cy, z); });
+    const showZones = (zones) => { if (trip) trip.setZones(zones || []); view.setZones(zones || [], (z, cx, cy) => { if (trip) openMenu(z.lat, z.lon, cx, cy, z); }); };
     if (trip && view.onPoi) {
       view.onPoi(async (id) => {
         let label = "Place";
