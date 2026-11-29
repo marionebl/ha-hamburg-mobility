@@ -132,3 +132,35 @@ def test_screenshot_zones_dark(browser):
     page.locator(".zone-dot[data-zone='zone.cafe']").click()
     if os.environ.get("HM_SHOT_DIR"):
         page.screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_zones.png")
+
+
+def _zone_and_places(page):
+    page.evaluate("(z) => window.view.setZones(z)", [dict(ZONES[0], name="Cafe", id="zone.cafe")])
+    page.evaluate("window.suggestions = [{ label: 'Cafe Muster', secondary: 'Beispielweg 1, Hamburg', value: 'p1' }, { label: 'Cafe Probe', secondary: 'Probeweg 2, Hamburg', value: 'p2' }]; window.suggestCalls = []")
+    _type(page, "destination", "caf")
+    page.wait_for_function("document.querySelectorAll('.sugg-item').length === 3")
+
+
+def test_zone_items_share_layout_and_typography_with_places_and_the_icon_sits_right(browser):
+    page = _page(browser, PLAN)
+    _zone_and_places(page)
+    st = page.evaluate("""() => [...document.querySelectorAll('.sugg-item')].map((it) => { const m = it.querySelector('.s-main'), s = it.querySelector('.s-sec'), ic = it.querySelector('ha-icon');
+      const cs = (e) => { const c = getComputedStyle(e); return [c.fontSize, c.fontWeight, c.color]; };
+      return { left: m.getBoundingClientRect().left, main: cs(m), sec: cs(s), secText: s.textContent, icon: ic && ic.getBoundingClientRect().toJSON(), mainRight: m.getBoundingClientRect().right,
+               item: it.getBoundingClientRect().toJSON(), padL: getComputedStyle(it).paddingLeft }; })""")
+    zone, place = st[0], st[1]
+    assert zone["secText"] == "Zone" and zone["left"] == place["left"] and zone["padL"] == place["padL"]
+    assert zone["main"] == place["main"] and zone["sec"] == place["sec"]
+    ic = zone["icon"]
+    assert ic["left"] >= zone["mainRight"] and 16 <= ic["width"] <= 20 and st[1]["icon"] is None
+    assert abs((ic["top"] + ic["height"] / 2) - (zone["item"]["top"] + zone["item"]["height"] / 2)) < 2  # vertically centred
+    assert ic["right"] <= zone["item"]["right"] - 6
+
+
+def test_screenshot_typeahead_zone_and_places_dark(browser):
+    page = _page(browser, PLAN, dark=True)
+    page.evaluate("""() => { const hm = document.querySelector('.hm'); hm.style.setProperty('--card-background-color', '#1c1c1c'); hm.style.setProperty('--primary-text-color', '#e1e1e1');
+      hm.style.setProperty('--secondary-text-color', '#9b9b9b'); hm.style.setProperty('--divider-color', 'rgba(255,255,255,.3)'); }""")
+    _zone_and_places(page)
+    if os.environ.get("HM_SHOT_DIR"):
+        page.locator("form.trip").screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_typeahead_zone.png")

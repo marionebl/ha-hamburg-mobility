@@ -165,3 +165,42 @@ def test_screenshot_mid_drag_dark(browser):
     if os.environ.get("HM_SHOT_DIR"):
         page.locator(".trip").first.screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_drag.png")
     page.mouse.up()
+
+
+def _mobile_two_stops(browser, dark=False):
+    page = _page(browser, PLAN, size="mobile", dark=dark)
+    page.evaluate("document.querySelector('details.trip').open = true")
+    page.click("button.add-stop"); page.click("button.add-stop")
+    for sel, text in zip(["input[name=origin]", ".stop-row >> nth=0 >> input[name=stop]", ".stop-row >> nth=1 >> input[name=stop]", "input[name=destination]"],
+                         ["Ada Start", "Ben Stop", "Cleo Stop", "Dov Ziel"]):
+        page.fill(sel, text)
+    return page
+
+
+def test_remove_buttons_sit_inline_at_the_right_so_all_rows_are_equal_at_400px(browser):
+    page = _mobile_two_stops(browser)
+    rows = page.locator(".rcol .rrow")
+    assert rows.count() == 4
+    boxes = [rows.nth(i).bounding_box() for i in range(4)]
+    inputs = [rows.nth(i).locator("input[type=text]").bounding_box() for i in range(4)]
+    assert len({round(b["height"]) for b in boxes}) == 1  # equal row heights
+    assert len({round(b["width"]) for b in inputs}) == 1 and len({round(b["x"]) for b in inputs}) == 1  # equal input width
+    xs = page.locator(".rcol .stop-remove")
+    assert xs.count() == 2 and rows.nth(0).locator(".stop-remove").count() == 0 and rows.nth(3).locator(".stop-remove").count() == 0
+    for i in (1, 2):
+        b, inp = xs.nth(i - 1).bounding_box(), inputs[i]
+        assert abs((b["y"] + b["height"] / 2) - (inp["y"] + inp["height"] / 2)) < 2  # same line as its input
+        assert b["x"] >= inp["x"] + inp["width"] - 1 and b["width"] <= 34  # right of the input, in the reserved column
+    route = page.locator(".route").bounding_box()
+    sw = page.locator("button.swap").bounding_box()
+    assert sw["x"] >= max(b["x"] + b["width"] for b in (xs.nth(0).bounding_box(), xs.nth(1).bounding_box())) - 1  # own column to the right
+    assert abs((sw["y"] + sw["height"] / 2) - (route["y"] + sum(b["height"] for b in boxes) / 2)) < 12  # centred over the rows
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_screenshot_two_stops_400px_dark(browser):
+    page = _mobile_two_stops(browser, dark=True)
+    page.evaluate("""() => { const hm = document.querySelector('.hm'); hm.style.setProperty('--card-background-color', '#1c1c1c'); hm.style.setProperty('--primary-text-color', '#e1e1e1');
+      hm.style.setProperty('--secondary-text-color', '#9b9b9b'); hm.style.setProperty('--divider-color', 'rgba(255,255,255,.3)'); }""")
+    if os.environ.get("HM_SHOT_DIR"):
+        page.locator("form.trip").screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_stops400.png")

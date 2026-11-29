@@ -133,8 +133,8 @@
   .hm .trip .inp:focus-within .mag { display: block; }
   .hm .route { display: flex; align-items: stretch; margin-bottom: 0; }
   .hm .route .rcol { flex: 1; min-width: 0; }
-  .hm .rrow { display: grid; grid-template-columns: 28px minmax(0, 1fr); position: relative; }
-  .hm .rcol.dnd .rrow { grid-template-columns: 20px 28px minmax(0, 1fr); }
+  .hm .rrow { display: grid; grid-template-columns: 28px minmax(0, 1fr) 32px; position: relative; align-items: start; }
+  .hm .rcol.dnd .rrow { grid-template-columns: 20px 28px minmax(0, 1fr) 32px; }
   .hm .drag-handle { display: none; align-self: center; width: 20px; min-width: 20px; height: 32px; min-height: 32px; padding: 0; margin: 0; border: 0; background: transparent;
                      color: var(--secondary-text-color, #757575); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
   .hm .rcol.dnd .drag-handle { display: flex; align-items: center; justify-content: center; }
@@ -160,13 +160,14 @@
   .hm .return-box { margin-bottom: 8px; }
   .hm .sugg-item { padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; min-height: 36px; justify-content: center; }
   .hm .sugg-item.on, .hm .sugg-item:hover { background: rgba(128,128,128,.25); }
-  .hm .sugg-item.zone { flex-direction: row; align-items: center; gap: 10px; }
+  .hm .sugg-item { position: relative; }
+  .hm .sugg-item.zone { padding-right: 38px; }
   .hm .sugg-item .s-text { display: flex; flex-direction: column; min-width: 0; }
-  .hm .sugg-item ha-icon { --mdc-icon-size: 20px; width: 20px; height: 20px; display: flex; color: var(--secondary-text-color, #757575); flex: none; }
+  .hm .sugg-item ha-icon { --mdc-icon-size: 18px; width: 18px; height: 18px; display: flex; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--secondary-text-color, #757575); opacity: .8; }
   .hm .s-main { font-size: 14px; }
   .hm .s-sec { font-size: 12px; opacity: .7; }
-  .hm .stop-extra { display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; margin: -2px 0 6px 28px; }
-  .hm .rcol.dnd ~ .swapcol, .hm .rcol.dnd .stop-extra { margin-left: 48px; }
+  .hm .rrow .x-cell { height: 44px; display: flex; align-items: center; justify-content: center; }
+  .hm .rrow .drag-handle { height: 44px; }
   .hm .stop-remove { min-height: 32px; min-width: 32px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; }
   .hm .stop-remove svg { width: 22px; height: 22px; }
   .hm .add-stop, .hm .add-return { border: 0; background: transparent; color: var(--c, #1e88e5); min-height: 32px; padding: 0; font-size: 13px; display: flex; align-items: center; gap: 6px; }
@@ -678,7 +679,7 @@
       const close = () => { box.hidden = true; box.replaceChildren(); f.items = []; f.active = -1; };
       const paint = () => box.replaceChildren(...f.items.map((it, i) => {
         const text = h("span", { class: "s-text" }, h("span", { class: "s-main" }, it.label), it.secondary ? h("span", { class: "s-sec" }, it.secondary) : null);
-        const row = setAttrs(h("div", { class: `sugg-item${i === f.active ? " on" : ""}${it.icon ? " zone" : ""}` }, it.icon ? zoneIcon(it.icon) : null, text), { role: "option" });
+        const row = setAttrs(h("div", { class: `sugg-item${i === f.active ? " on" : ""}${it.icon ? " zone" : ""}` }, text, it.icon ? zoneIcon(it.icon) : null), { role: "option" });
         row.addEventListener("mousedown", (e) => { e.preventDefault(); choose(i); }); // before the input loses focus
         return row;
       }));
@@ -728,10 +729,10 @@
 
     // A row of the route block: the rail marker (hollow circle, grey dot, red pin) with three dots to the row above, then the field.
     // The drag handle (six dots) sits left of the rail; it only shows when there is at least one stop.
-    function railRow(kind, el, dots, handle) {
+    function railRow(kind, el, dots, handle, extra) {
       const cell = h("div", { class: "rail-cell" }, strokeIcon(RAIL[kind], `rail rail-${kind}`),
         dots ? h("span", { class: "rail-dots" }, h("span", { class: "d" }), h("span", { class: "d" }), h("span", { class: "d" })) : null);
-      return h("div", { class: "rrow" }, handle, cell, el);
+      return h("div", { class: "rrow" }, handle, cell, el, h("div", { class: "x-cell" }, extra)); // the last column is reserved on every row for the remove button
     }
     const makeHandle = () => {
       const b = setAttrs(h("button", { type: "button", class: "drag-handle", title: "Drag to reorder (Alt+Up / Alt+Down)" }, strokeIcon(GRIP, "grip")), { "aria-label": "Reorder row" });
@@ -753,7 +754,7 @@
       f.committed = "";
       const rm = setAttrs(h("button", { type: "button", class: "stop-remove", title: "Remove stop" }, strokeIcon(CIRCLE_X, "x-icon")), { "aria-label": "Remove stop" });
       const handle = makeHandle();
-      const st = { f, handle, el: h("div", { class: "stop-row" }, railRow("stop", f.el, true, handle), h("div", { class: "stop-extra" }, rm)) };
+      const st = { f, handle, el: h("div", { class: "stop-row" }, railRow("stop", f.el, true, handle, rm)) };
       rm.addEventListener("click", () => { map.clearPin(f.kind); stops.splice(stops.indexOf(st), 1); paintStops(); save(); });
       restore(f, r); f.committed = f.input.value;
       stops.push(st); stopWire(st);

@@ -25,7 +25,7 @@ def test_inputs_are_stacked_full_width_with_the_swap_button_to_their_right(brows
     f, t = page.locator("input[name=origin]").bounding_box(), page.locator("input[name=destination]").bounding_box()
     side = page.locator("form.trip").bounding_box()
     assert f["y"] + f["height"] <= t["y"] and abs(f["x"] - t["x"]) < 1 and abs(f["width"] - t["width"]) < 1
-    assert f["width"] >= side["width"] - 28 - 36 - 4  # the rail and the swap column are the only things beside it
+    assert f["width"] >= side["width"] - 28 - 32 - 36 - 4  # the rail, the reserved remove column and the swap column are the only things beside it
     assert page.locator("button.swap").get_attribute("title") == "Swap start and destination"
     s = page.locator("button.swap").bounding_box()
     assert s["x"] >= f["x"] + f["width"] - 1  # right of the inputs, not overlapping
