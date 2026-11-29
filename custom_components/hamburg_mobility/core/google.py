@@ -19,7 +19,7 @@ from .models import Place
 PLACES_URL = "https://places.googleapis.com/v1/places:searchText"
 AUTOCOMPLETE_URL = "https://places.googleapis.com/v1/places:autocomplete"
 PLACE_DETAILS_URL = "https://places.googleapis.com/v1/places/"
-PLACE_DETAILS_MASK = "displayName,location"
+PLACE_DETAILS_MASK = "displayName,location,types"
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 AIR_QUALITY_URL = "https://airquality.googleapis.com/v1/currentConditions:lookup"
 # Smallest masks that carry what we use; displayName + location bill as Text Search Pro.
@@ -30,6 +30,7 @@ HAMBURG_BIAS_RADIUS_M = 50000.0
 _PLACE_ID = re.compile(r"[A-Za-z0-9_-]{1,300}")
 _PLACE_TTL_S = 24 * 3600
 _PLACE_CACHE: dict[str, tuple[float, Place | None]] = {}  # module level: survives client re-creation
+_PLACE_TYPES: dict[str, list[str]] = {}  # place id -> Google types, filled by place_details
 _TIMEOUT = aiohttp.ClientTimeout(total=20)
 
 
@@ -90,7 +91,7 @@ class GoogleClient:
             fmt = pred.get("structuredFormat") or {}
             label = (fmt.get("mainText") or {}).get("text") or (pred.get("text") or {}).get("text") or ""
             items.append({"label": label, "secondary": (fmt.get("secondaryText") or {}).get("text") or "",
-                          "value": f"place:{pred['placeId']}"})
+                          "value": f"place:{pred['placeId']}", "types": [t for t in pred.get("types") or [] if isinstance(t, str)]})
         return items[:n]
 
     async def place_details(self, place_id: str, session_token: str | None = None) -> Place | None:
@@ -115,7 +116,13 @@ class GoogleClient:
         except (KeyError, TypeError, ValueError) as err:
             raise GoogleError("Google place details returned an unexpected shape") from err
         _PLACE_CACHE[key] = (_time.monotonic(), place)
+        _PLACE_TYPES[place_id] = [t for t in data.get("types") or [] if isinstance(t, str)]  # same 24 h life as the cached place
         return place
+
+    @staticmethod
+    def types_for(place_id: str) -> list[str]:
+        """Google place types seen by the last place_details call for this id (the panel matches its party rules on them)."""
+        return list(_PLACE_TYPES.get(place_id, []))
 
     async def search_place(self, text: str) -> Place | None:
         """First Text Search hit around Hamburg, or None when Google knows nothing."""

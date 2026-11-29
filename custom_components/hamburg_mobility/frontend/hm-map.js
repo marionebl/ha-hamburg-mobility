@@ -152,7 +152,7 @@
   .hm .swapcol { width: 36px; display: flex; align-items: center; justify-content: center; }
   .hm .swap { min-height: 32px; min-width: 32px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: transparent; }
   .hm .swap svg { width: 20px; height: 20px; }
-  .hm .sugg { position: absolute; left: 0; right: 0; top: 100%; z-index: 1100; margin-top: 2px; overflow: hidden; border-radius: 8px;
+  .hm .sugg { position: absolute; left: 0; right: 0; top: 100%; z-index: 1100; margin-top: 2px; overflow-y: auto; overscroll-behavior: contain; max-height: 232px; border-radius: 8px;
               background: var(--card-background-color, #fff); color: var(--primary-text-color, inherit); border: 1px solid rgba(128,128,128,.6);
               box-shadow: 0 4px 14px rgba(0,0,0,.4); }
   .hm .sugg[hidden], .hm .map-menu[hidden], .hm .add-stop[hidden], .hm .add-return[hidden], .hm .return-box[hidden] { display: none; }
@@ -201,6 +201,9 @@
   .hm details.saved > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
   .hm .saved-item { border: 1px solid rgba(128,128,128,.35); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
   .hm .saved-item .name { font-weight: 600; }
+  .hm .route-group .group-title { font-size: 12px; opacity: .75; margin: 6px 0 4px; text-transform: none; }
+  .hm .discard-row { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+  .hm .discard-row button { min-height: 32px; }
   .hm .saved-item .when { font-size: 12px; opacity: .75; }
   .hm .saved-item .chips { margin: 4px 0; }
   .hm .saved-item .fb-actions button { min-height: 36px; }
@@ -226,12 +229,24 @@
   .hm .member svg.figure { width: 24px; height: 40px; }  /* not smaller: the figures are drawn for 40 px */
   .hm .family svg { width: 36px; height: 36px; }
   .hm .member.on svg.figure { color: var(--c, #1e88e5); }
-  .hm .modes { margin-bottom: 8px; }
+  .hm .modes { margin-bottom: 0; }
   .hm .modes-box { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; margin-top: 2px; }
   .hm .mode-box { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; font-size: 11px; line-height: 1.2; }
   .hm .mode-box .nm { white-space: nowrap; max-width: 100%; }
   .hm .mode-box svg { width: 22px; height: 22px; fill: currentColor; }
   .hm .mode-box.on { border-color: var(--c, #1e88e5); box-shadow: inset 0 0 0 1px var(--c, #1e88e5); }
+  .hm .pm { margin-bottom: 8px; }
+  .hm .pm[hidden], .hm .pm-body[hidden], .hm .party-chip[hidden] { display: none; }
+  .hm .pm-sum { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; text-align: left;
+                border: 1px solid var(--divider-color, rgba(128,128,128,.6)); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 14px; }
+  .hm .pm-sum .figs { display: flex; align-items: center; gap: 2px; }
+  .hm .pm-sum .figs svg { width: 14px; height: 24px; color: var(--c, #1e88e5); }
+  .hm .pm-sum .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hm .pm-sum .chev { width: 18px; height: 18px; transition: transform .15s; flex: none; }
+  .hm .pm.open .pm-sum .chev { transform: rotate(180deg); }
+  .hm .pm-body { margin-top: 8px; }
+  .hm .party-chip { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-top: 6px; opacity: .9; }
+  .hm .party-chip button { border: 0; background: transparent; color: var(--c, #1e88e5); min-height: 32px; padding: 0 4px; font-size: 12px; text-decoration: underline; }
   .hm .party-hint { color: #c62828; font-size: 12px; margin-bottom: 6px; }
   .hm .trip-err { color: #c62828; font-size: 13px; margin-top: 6px; }
   .hm .trip-notes { font-size: 12px; opacity: .75; margin-top: 6px; }
@@ -299,6 +314,16 @@
     const svg = svgFrom(glyph(leg, locked));
     svg.dataset.icon = isCargo(leg) ? (locked ? "cargo-bike-locked" : "cargo-bike") : locked ? "bike-locked" : isStadtrad(leg) ? "stadtrad" : leg.category === "bike" ? "bike" : leg.category;
     return svg;
+  }
+  // Family trips with two bikes (opt.bikes, e.g. cargo bike + bike or + StadtRAD): the ride shows both icons side by side.
+  const twoBikes = (opt, leg) => leg.category === "bike" && !isStadtrad(leg) && Array.isArray(opt.bikes) && opt.bikes.length === 2
+    && (leg.bike_kind || "bike") === opt.bikes[0];
+  function icons(opt, leg, locked) {
+    const first = icon(leg, locked);
+    if (!twoBikes(opt, leg)) return [first];
+    const second = icon({ category: "bike", bike_kind: opt.bikes[1] }, false);
+    second.classList.add("second-bike");
+    return [first, second];
   }
   function svgFrom(markup) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -614,6 +639,7 @@
   const PROFILES = [["alone", "Alone with bike"], ["adult_child", "Adult + child (booster)"], ["adult_two_children", "Adult + 2 children"],
     ["two_adults", "Two adults"], ["family", "Family with cargo bike"]];
   const FORM_KEY = "hamburg_mobility.trip_form";
+  const FOLD_KEY = "hamburg_mobility.party_fold";
   const pad = (n) => String(n).padStart(2, "0");
   // datetime-local value, in the browser's local time.
   const localInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -662,7 +688,9 @@
   function tripForm(planTrip, map, suggest) {
     let zoneList = []; // Home Assistant zones take part in the typeahead, no request needed
     const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    // Home first, then alphabetical; an empty query lists every zone.
     const zoneMatches = (q) => zoneList.filter((z) => fold(z.name).includes(fold(q)))
+      .sort((a, b) => (b.id === "zone.home") - (a.id === "zone.home") || a.name.localeCompare(b.name))
       .map((z) => ({ label: z.name, secondary: "Zone", value: z.id, icon: z.icon || "mdi:map-marker" }));
     const saved = loadSaved();
     const fields = saved.fields || {};
@@ -686,17 +714,20 @@
       function choose(i) {
         const it = f.items[i];
         if (!it) return;
-        f.seq++; input.value = it.label; f.committed = it.label; f.coords = it.value; f.pinned = false;
+        f.seq++; input.value = it.label; f.committed = it.label; f.coords = it.value; f.pinned = false; f.types = it.types || null;
         map.clearPin(f.kind);
-        close(); save();
+        close(); if (f === to) onDest(); save();
       }
       f.close = close;
-      input.addEventListener("focus", () => { f.token = newToken(); }); // one session per focus
+      input.addEventListener("focus", () => { // one session per focus; an empty field offers every zone at once
+        f.token = newToken();
+        if (!input.value.trim()) { const zs = zoneMatches(""); if (zs.length) { f.items = zs; f.active = -1; box.hidden = false; paint(); } }
+      });
       input.addEventListener("input", () => {
-        f.coords = null; f.pinned = false; map.clearPin(f.kind); // typing replaces a chosen value
+        f.coords = null; f.pinned = false; f.types = null; map.clearPin(f.kind); // typing replaces a chosen value
         f.seq++; clearTimeout(f.timer);
         const q = input.value.trim();
-        const zones = q ? zoneMatches(q) : [];
+        const zones = zoneMatches(q);
         if (zones.length) { f.items = zones; f.active = -1; box.hidden = false; paint(); } else close();
         if (!suggest || q.length < SUGGEST_MIN) return;
         f.timer = setTimeout(async () => {
@@ -746,7 +777,7 @@
     function paintStops() {
       stopsBox.replaceChildren(...stops.map((st) => st.el));
       addStop.hidden = stops.length >= MAX_STOPS;
-      if (formReady) { rcol.classList.toggle("dnd", stops.length > 0); form.classList.toggle("dnd", stops.length > 0); }
+      if (formReady) { syncSeg(); rcol.classList.toggle("dnd", stops.length > 0); form.classList.toggle("dnd", stops.length > 0); }
     }
     function newStop(r) {
       if (stops.length >= MAX_STOPS) return null;
@@ -765,9 +796,9 @@
     paintStops();
 
     // Swap start and destination (the stops run the other way too): text, sent values and the pins trade places.
-    const snap = (f) => ({ text: f.input.value, coords: f.coords, pinned: f.pinned });
+    const snap = (f) => ({ text: f.input.value, coords: f.coords, pinned: f.pinned, types: f.types || null });
     function apply(f, sn) {
-      f.close(); f.input.value = sn.text; f.coords = sn.coords; f.pinned = sn.pinned; f.committed = sn.text;
+      f.close(); f.input.value = sn.text; f.coords = sn.coords; f.pinned = sn.pinned; f.types = sn.types; f.committed = sn.text;
       map.clearPin(f.kind);
       if (f.pinned && f.coords) { const [la, lo] = f.coords.split(",").map(Number); map.setPin(f.kind, la, lo); }
     }
@@ -777,7 +808,7 @@
       const ss = stops.map((st) => snap(st.f));
       apply(from, sb); apply(to, sa);
       stops.forEach((st, i) => apply(st.f, ss[stops.length - 1 - i]));
-      save();
+      onDest(); save();
     });
 
     const when = h("input", { type: "datetime-local", name: "when", required: true,
@@ -811,7 +842,7 @@
     }));
     const modesWrap = h("div", { class: "modes" }, h("div", { style: "font-size:12px;opacity:.85" }, "Modes"), modesBox);
     const hint = h("div", { class: "party-hint", hidden: true }, "Select at least one adult");
-    let members = [];
+    let members = [], meName = null, repaintParty = () => {};
     const chosen = new Set(Array.isArray(saved.party) ? saved.party : []);
     // The return trip is optional: "Add return" reveals a depart/arrive toggle and a time; × takes it away again.
     const ret = saved.ret || { on: !!saved.return_leave_at, arrive: false, t: saved.return_leave_at || "" };
@@ -836,7 +867,8 @@
     let arriveBy = !!saved.arrive_by;
     const depart = h("button", { type: "button", textContent: "Depart" });
     const arrive = h("button", { type: "button", textContent: "Arrive by" });
-    const syncSeg = () => { depart.classList.toggle("on", !arriveBy); arrive.classList.toggle("on", arriveBy); };
+    const syncSeg = () => { depart.classList.toggle("on", !arriveBy); arrive.classList.toggle("on", arriveBy);
+      arrive.textContent = stops.length ? "Arrive at 1st stop by" : "Arrive by"; }; // with stops the time applies to the first stop
     depart.addEventListener("click", () => { arriveBy = false; syncSeg(); save(); });
     arrive.addEventListener("click", () => { arriveBy = true; syncSeg(); save(); });
     syncSeg();
@@ -872,13 +904,14 @@
       members = list;
       if (!members.length) {
         partyBox.replaceChildren(h("label", {}, "Travel party", profile));
-        syncGo();
+        syncGo(); syncSummary();
         return;
       }
       const names = members.map((m) => m.name);
       for (const n of [...chosen]) if (!names.includes(n)) chosen.delete(n);
       const first = (userName || "").trim().split(/\s+/)[0].toLowerCase();
       const me = members.find((m) => m.name.toLowerCase() === first) || members.find((m) => m.kind === "adult") || members[0];
+      meName = me.name;
       if (!chosen.size) chosen.add(me.name);
       const paints = [];
       const paintAll = () => paints.forEach((f) => f());
@@ -886,7 +919,7 @@
         const b = h("button", { type: "button", class: "member", "aria-pressed": "false" },
           figure(m), h("span", { class: "nm" }, m.name));
         paints.push(() => { b.classList.toggle("on", chosen.has(m.name)); b.setAttribute("aria-pressed", String(chosen.has(m.name))); });
-        b.addEventListener("click", () => { if (chosen.has(m.name)) chosen.delete(m.name); else chosen.add(m.name); paintAll(); syncGo(); save(); });
+        b.addEventListener("click", () => { if (chosen.has(m.name)) chosen.delete(m.name); else chosen.add(m.name); manual = true; hideChip(); paintAll(); syncGo(); save(); });
         return b;
       });
       // "Family": everyone in one tap; tapped again (all selected) it goes back to the signed-in user.
@@ -896,14 +929,43 @@
         const all = members.every((m) => chosen.has(m.name));
         chosen.clear();
         if (all) chosen.add(me.name); else names.forEach((n) => chosen.add(n));
-        paintAll(); syncGo(); save();
+        manual = true; hideChip(); paintAll(); syncGo(); save();
       });
+      repaintParty = () => { paintAll(); syncGo(); };
       paintAll();
       partyBox.replaceChildren(h("div", {}, "Travel party"), h("div", { class: "members" }, fam, buttons));
       partyBox.firstChild.style.cssText = "font-size:12px;opacity:.85";
       syncGo();
       save();
     }
+    // Destination rules (from the options): a zone or a Google place type picks who travels. Hand changes win until the next destination change.
+    let rules = [], manual = false, destTouched = false, chipTimer = null, prevParty = null;
+    const chip = h("div", { class: "party-chip", hidden: true }, h("span", {}, "Party set by destination"), h("button", { type: "button", class: "party-undo", textContent: "undo" }));
+    function hideChip() { clearTimeout(chipTimer); chip.hidden = true; }
+    chip.querySelector("button").addEventListener("click", () => {
+      if (!prevParty) return;
+      chosen.clear(); prevParty.forEach((n) => chosen.add(n)); prevParty = null; manual = true;
+      hideChip(); repaintParty(); save(); // one change
+    });
+    function matchRule() {
+      const c = to.coords || "";
+      if (/^zone\./.test(c)) return rules.find((r) => r.key === c);
+      return (to.types || []).length ? rules.find((r) => r.key.startsWith("type:") && to.types.includes(r.key.slice(5))) : undefined;
+    }
+    function applyRules() {
+      if (!members.length || manual) return;
+      const r = matchRule();
+      if (!r) return;
+      const target = new Set([meName, ...r.members].filter((n) => members.some((m) => m.name === n)));
+      if (![...target].some((n) => members.find((m) => m.name === n).kind === "adult")) { const a = members.find((m) => m.kind === "adult"); if (a) target.add(a.name); }
+      if (target.size === chosen.size && [...target].every((n) => chosen.has(n))) return;
+      prevParty = new Set(chosen);
+      chosen.clear(); target.forEach((n) => chosen.add(n));
+      repaintParty();
+      chip.hidden = false; clearTimeout(chipTimer); chipTimer = setTimeout(() => { chip.hidden = true; }, 5000);
+      save(); // the one change for the auto re-plan
+    }
+    function onDest() { destTouched = true; manual = false; applyRules(); }
     const err = h("div", { class: "trip-err", role: "alert" });
     const notes = h("div", { class: "trip-notes" });
     const lab = (text, input) => h("label", {}, text, input);
@@ -917,10 +979,10 @@
       } catch (e) { /* storage may be blocked */ }
     }
     // Once a plan is shown, any change to the query plans again after a pause; a newer request supersedes an older one.
-    let hasPlan = false, replanTimer = null, seq = 0, onReplan = () => {};
+    let hasPlan = false, replanTimer = null, seq = 0, onReplan = () => {}, draftId = null; // draftId: the draft of this editing session
     const REPLAN_DELAY_MS = 600;
     function save() {
-      store();
+      store(); syncSummary();
       clearTimeout(replanTimer);
       if (hasPlan) replanTimer = setTimeout(() => run(true), REPLAN_DELAY_MS);
     }
@@ -944,13 +1006,34 @@
     const fromHandle = makeHandle(), toHandle = makeHandle();
     const fromRow = railRow("start", from.el, false, fromHandle), toRow = railRow("end", to.el, true, toHandle);
     const rcol = h("div", { class: "rcol" }, fromRow, stopsBox, toRow);
+    // Party and modes share one folded row: the selected figures and the mode count; tapping it unfolds both (the state is remembered).
+    const foldNow = () => { try { return localStorage.getItem(FOLD_KEY) === "open"; } catch (e) { return false; } };
+    const chev = svgFrom('<path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>');
+    chev.setAttribute("class", "chev");
+    const figs = h("span", { class: "figs" }), sumTxt = h("span", { class: "txt" });
+    const pmSum = setAttrs(h("button", { type: "button", class: "pm-sum" }, figs, sumTxt, chev), { "aria-expanded": "false" });
+    const pmBody = h("div", { class: "pm-body", hidden: true }, partyBox, modesWrap);
+    const pm = h("div", { class: "pm" }, pmSum, chip, pmBody);
+    function syncSummary() {
+      const on = members.filter((m) => chosen.has(m.name));
+      figs.replaceChildren(...on.map(figure));
+      const modes = modesOff.size ? `${MODES.length - modesOff.size} of ${MODES.length} modes` : "All modes";
+      sumTxt.textContent = (members.length ? on.map((m) => m.name).join(", ") : profile.selectedOptions[0].textContent) + ` · ${modes}`;
+    }
+    function setFold(open, remember) {
+      pm.classList.toggle("open", open); pmBody.hidden = !open; pmSum.setAttribute("aria-expanded", String(open));
+      if (remember) { try { localStorage.setItem(FOLD_KEY, open ? "open" : "closed"); } catch (e) { /* storage may be blocked */ } }
+    }
+    pmSum.addEventListener("click", () => setFold(pmBody.hidden, true));
+    setFold(foldNow(), false);
+    syncSummary();
     const form = h("form", { class: "trip" },
       h("div", { class: "route" },
         rcol,
         h("div", { class: "swapcol" }, swap)),
       h("div", { class: "addrow" }, addStop),
       h("div", { class: "seg" }, depart, arrive),
-      lab("Date and time", when), addReturn, returnBox, partyBox, hint, modesWrap,
+      lab("Date and time", when), addReturn, returnBox, pm, hint,
       go, err, notes);
     formReady = true; paintStops();
 
@@ -965,6 +1048,7 @@
       const sn = fs.map(snap);
       sn.splice(j, 0, sn.splice(i, 1)[0]);
       fs.forEach((f, k) => apply(f, sn[k]));
+      if (i === fs.length - 1 || j === fs.length - 1) onDest(); // the destination row changed
       save();
       return true;
     }
@@ -1032,7 +1116,10 @@
     // Place fields do not replan while typing (a half-typed place costs geocoding calls): only a chosen suggestion, a picked map
     // point, swap, or a committed (Enter or blur) text that changed since the last plan does.
     const placeField = (target) => [from, to, ...stops.map((st) => st.f)].find((f) => f.input === target);
-    form.addEventListener("input", (e) => { if (placeField(e.target)) store(); else save(); });
+    form.addEventListener("input", (e) => {
+      if (e.target === to.input && !to.input.value.trim()) draftId = null; // clearing the destination starts a new session
+      if (placeField(e.target)) store(); else save();
+    });
     form.addEventListener("change", (e) => {
       const f = placeField(e.target);
       if (f && f.input.value === f.committed) store(); else save();
@@ -1042,6 +1129,7 @@
       const data = { destination: val(to), when: serviceTime(when.value), arrive_by: arriveBy };
       if (members.length) data.party = members.map((m) => m.name).filter((n) => chosen.has(n)); else data.profile = profile.value;
       if (val(from)) data.origin = val(from);
+      if (draftId) data.draft_id = draftId;
       const via = stops.filter((st) => val(st.f));
       if (via.length) { data.via = via.map((st) => val(st.f)); }
       if (retOn && returnAt.value) data[retArrive ? "return_at" : "return_leave_at"] = serviceTime(returnAt.value); // never both
@@ -1057,7 +1145,7 @@
       err.textContent = "";
       try {
         const res = await planTrip(data);
-        if (mine === seq) notes.replaceChildren(...((res && res.notes) || []).map((n) => h("div", {}, n)));
+        if (res && res.draft_id) draftId = res.draft_id;
       } catch (ex) {
         if (mine === seq) err.textContent = (ex && ex.message) || String(ex); // the inputs stay as they are
       } finally {
@@ -1081,29 +1169,33 @@
         const f = [from, to, ...stops.map((st) => st.f)].find((x) => x.kind === kind);
         if (!f) return false;
         // A zone keeps its entity id as the sent value and its name as the text; a map point sends its coordinates.
-        f.coords = value || `${lat.toFixed(5)},${lon.toFixed(5)}`; f.pinned = !value; f.committed = label || "Map point";
+        f.coords = value || `${lat.toFixed(5)},${lon.toFixed(5)}`; f.pinned = !value; f.committed = label || "Map point"; f.types = null;
         f.input.value = label || "Map point";
+        if (f === to) onDest();
         save();
         return true;
       },
       // A clicked map place fills the first empty field (To, a stop, From), else replaces To, and plans at once.
-      fillPlace(id, label) {
+      fillPlace(id, label, types) {
         const empty = (f) => !val(f);
         const target = empty(to) ? to : (stops.find((st) => empty(st.f)) || {}).f || (empty(from) ? from : to);
-        target.close(); target.input.value = label; target.committed = label; target.coords = `place:${id}`; target.pinned = false;
+        target.close(); target.input.value = label; target.committed = label; target.coords = `place:${id}`; target.pinned = false; target.types = Array.isArray(types) ? types : null;
         map.clearPin(target.kind);
+        if (target === to) onDest();
         if (hasPlan) { save(); return; }
         store();
         if (val(to)) { clearTimeout(replanTimer); run(false); }
       },
       setZones(zones) { zoneList = zones; },
+      setRules(list) { const changed = JSON.stringify(list) !== JSON.stringify(rules); rules = list || []; if (changed && destTouched) applyRules(); },
       canAddStop: () => stops.length < MAX_STOPS,
       addStop() { const st = newStop(); paintStops(); return st ? st.f.kind : null; },
       onReplan(fn) { onReplan = fn; },
+      setDraft(id) { draftId = id; },
+      draftId: () => draftId,
       show(plan) {
         hasPlan = !!plan;
         details.open = !(plan && matchMedia("(max-width: 800px)").matches);
-        notes.replaceChildren(...((plan && plan.notes) || []).map((n) => h("div", {}, n)));
       },
     };
   }
@@ -1118,7 +1210,7 @@
       opts.suggest) : null;
     if (trip) trip.setMembers([], null); // the select until map data says otherwise
     const list = h("div", {});
-    const savedBox = opts.listSaved ? h("details", { class: "saved" }, h("summary", {}, "Saved")) : null;
+    const savedBox = opts.listSaved ? h("details", { class: "saved" }, h("summary", {}, "Routes")) : null;
     const savedList = h("div", {});
     if (savedBox) savedBox.append(savedList);
     side.append(...(trip ? [trip.el] : []), ...(savedBox ? [savedBox] : []), list);
@@ -1171,9 +1263,9 @@
     const showZones = (zones) => { if (trip) trip.setZones(zones || []); view.setZones(zones || [], (z, cx, cy) => { if (trip) openMenu(z.lat, z.lon, cx, cy, z); }); };
     if (trip && view.onPoi) {
       view.onPoi(async (id) => {
-        let label = "Place";
-        try { label = ((opts.placeLabel && (await opts.placeLabel(id))) || {}).label || label; } catch (e) { /* the id still works */ }
-        trip.fillPlace(id, label);
+        let label = "Place", types = null;
+        try { const info = (opts.placeLabel && (await opts.placeLabel(id))) || {}; label = info.label || label; types = info.types || null; } catch (e) { /* the id still works */ }
+        trip.fillPlace(id, label, types);
       });
     }
     if (trip) {
@@ -1296,7 +1388,7 @@
         if (!first) row.append(h("span", { class: "sep" }, "›"));
         first = false;
         const chip = isTransit(leg) ? badge(leg)
-          : h("span", { class: `chip ${leg.category}` }, icon(leg, locked.has(leg)), chipMins(leg));
+          : h("span", { class: `chip ${leg.category}` }, ...icons(opt, leg, locked.has(leg)), chipMins(leg));
         if (fate.has(leg) && fate.get(leg).comes) chip.title = bikeText(fate.get(leg));
         if (locked.has(leg)) chip.title = bikeText(locked.get(leg)); // tooltip only, the icon says it
         if (isStadtrad(leg)) chip.title = "StadtRAD";
@@ -1328,11 +1420,18 @@
           : isStadtrad(leg) ? [`StadtRAD ${leg.from_place.name} → ${leg.to_place.name}`, `${dur(leg.duration_s)}`] // both docks; distance in the tooltip
           : [`${leg.category === "car" ? "Drive" : bikeName(leg)} ${km(leg.distance_m)} ${to}`, `${dur(leg.duration_s)}`];
         const mark = isTransit(leg) ? badge(leg)
-          : h("span", { class: `chip ${leg.category}`, title: locked.has(leg) ? bikeText(locked.get(leg)) : "" }, icon(leg, locked.has(leg)));
+          : h("span", { class: `chip ${leg.category}`, title: locked.has(leg) ? bikeText(locked.get(leg)) : "" }, ...icons(opt, leg, locked.has(leg)));
         ul.append(h("li", {},
           h("div", { class: "lrow" }, mark, " ", h("span", { class: "ltext", title: isStadtrad(leg) ? `${main} · ${km(leg.distance_m)} · ${took}` : `${main} · ${took}` }, main),
             h("span", { hidden: true }, " · "), h("span", { class: "ldur" }, took), leg.edited ? h("span", { class: "pencil" }, svgIcon(PENCIL)) : null, idx === opt.hmPick ? modePick(opt) : null),
           fate.has(leg) ? bikeNote(fate.get(leg)) : null));
+        const sr = opt.stadtrad_for_second_adult; // the second adult's StadtRAD ride, one bullet in the style of other StadtRAD rides
+        if (sr && twoBikes(opt, leg) && !opt.legs.slice(0, idx).some((l) => twoBikes(opt, l))) {
+          const text = `StadtRAD ${sr.from} → ${sr.to}`;
+          ul.append(h("li", { class: "second-adult" }, h("div", { class: "lrow" },
+            h("span", { class: "chip bike", title: "StadtRAD" }, icon({ category: "bike", bike_kind: "stadtrad" }, false)), " ",
+            h("span", { class: "ltext", title: text }, text), h("span", { class: "ldur" }, ""))));
+        }
       });
       return ul;
     }
@@ -1374,7 +1473,7 @@
           what = [isStadtrad(leg) ? `StadtRAD ${leg.from_place.name} → ${leg.to_place.name} · ${dur(leg.duration_s)}` : `${label} ${km(leg.distance_m)} · ${dur(leg.duration_s)}`];
         }
         if (locked.has(leg) || isStadtrad(leg) || isCargo(leg) || leg.category === "stay") { // the ride's own icon in the timeline too
-          what.unshift(h("span", { class: "modeicon", title: locked.has(leg) ? bikeText(locked.get(leg)) : isStadtrad(leg) ? "StadtRAD" : "" }, icon(leg, locked.has(leg))), " ");
+          what.unshift(h("span", { class: "modeicon", title: locked.has(leg) ? bikeText(locked.get(leg)) : isStadtrad(leg) ? "StadtRAD" : "" }, ...icons(opt, leg, locked.has(leg))), " ");
         }
         if (idx === opt.hmPick) what.push(modePick(opt));
         if (fate.has(leg)) what.unshift(bikeNote(fate.get(leg)));
@@ -1391,6 +1490,8 @@
     function drawList(data) {
       list.replaceChildren();
       const head = h("div", { class: "list-head" }, h("h2", {}, "Trip options"), spinner);
+      const rid = data.plan && (data.plan.saved_id || data.plan.draft_id);
+      if (opts.discardPlan && rid) head.append(discardUi(data.plan));
       list.append(head);
       if (opts.notice) list.append(h("div", { class: "err" }, opts.notice));
       const errs = Object.entries(data.errors || {}).filter(([, v]) => v);
@@ -1402,7 +1503,10 @@
       }
       list.append(h("div", { class: "meta" },
         `${plan.origin.name} to ${plan.destination.name}` + (plan.party ? ` (${plan.party.join(", ")})` : plan.profile ? ` (${plan.profile})` : "")));
-      if (!trip) for (const n of plan.notes || []) list.append(h("div", { class: "meta" }, n)); // the form shows them otherwise
+      if (!plan.options.length) { // a real failure; the notes (kept for the agent) only go into the tooltip
+        list.append(h("div", { class: "meta no-trip", title: (plan.notes || []).join("\n") }, "No trip found"));
+        return;
+      }
       cardPaint.clear();
       plan.options.forEach((raw, i) => {
         const fb = opts.postFeedback ? feedbackUi(raw, (data.feedback || []).filter((f) => f.option_id === raw.id).reverse()) : null;
@@ -1450,11 +1554,34 @@
       return h("div", { class: "save-row" }, b, err);
     }
 
+    // Discard the current route (a draft or an opened planned trip) with an inline confirmation.
+    function discardUi(plan) {
+      const box = h("span", { class: "discard-row" });
+      const err = h("span", { class: "fb-err" });
+      const paint = () => box.replaceChildren(h("button", { type: "button", class: "discard-plan", textContent: "Discard", onclick: (e) => { e.stopPropagation(); ask(); } }), err);
+      const ask = () => box.replaceChildren(h("span", { class: "discard-ask" }, "Discard?"),
+        h("button", { type: "button", class: "discard-yes danger", textContent: "Yes", onclick: async () => {
+          try {
+            await opts.discardPlan(plan.saved_id ? { id: plan.saved_id } : { draft_id: plan.draft_id });
+            if (trip) trip.setDraft(null);
+            if (savedBox && savedBox.open) refreshSaved();
+          } catch (x) { err.textContent = (x && x.message) || String(x); paint(); }
+        } }),
+        h("button", { type: "button", class: "discard-no", textContent: "No", onclick: paint }));
+      paint();
+      return box;
+    }
+
     // Saved plans: collapsed under the form, loaded when it is opened.
     async function refreshSaved() {
       let plans;
       try { plans = await opts.listSaved(); } catch (x) { savedList.replaceChildren(h("div", { class: "fb-err" }, (x && x.message) || String(x))); return; }
-      savedList.replaceChildren(...plans.map(savedItem));
+      const group = (title, status) => {
+        const rows = plans.filter((r) => (r.status || "planned") === status);
+        return h("div", { class: `route-group ${status}` }, h("div", { class: "group-title" }, title),
+          ...(rows.length ? rows.map(savedItem) : [h("div", { class: "meta" }, "Nothing here yet.")]));
+      };
+      savedList.replaceChildren(group("Planned", "planned"), group("Drafts", "draft"));
     }
     // Ask Claude to put a saved trip in the calendar; the invitee is the first other adult of the configured party.
     let partyMembers = [];
@@ -1466,7 +1593,7 @@
       return `https://claude.ai/new?q=${encodeURIComponent(prompt)}`;
     }
     function savedItem(rec) {
-      const item = h("div", { class: "saved-item" });
+      const item = h("div", { class: `saved-item ${rec.status || "planned"}` });
       item.dataset.id = rec.id;
       const err = h("div", { class: "fb-err" });
       const chips = h("div", { class: "chips" });
@@ -1477,21 +1604,24 @@
         firstChip = false;
         chips.append(isTransit(leg) ? badge(leg) : h("span", { class: `chip ${leg.category}` }, icon(leg, false), chipMins(leg)));
       }
+      const isDraft = rec.status === "draft";
       const actions = h("div", { class: "fb-actions" });
       const run = async (fn) => { try { await fn(); } catch (x) { err.textContent = (x && x.message) || String(x); paint(); } };
       const paint = () => actions.replaceChildren(
         h("button", { type: "button", class: "saved-open", textContent: "Open", onclick: () => run(async () => {
           freshOpen = true;
+          if (trip) trip.setDraft(null); // an opened route is not the form's draft
           try { await opts.openPlan({ id: rec.id }); } finally { freshOpen = false; }
         }) }),
-        h("button", { type: "button", class: "saved-calendar", textContent: "Add to calendar", onclick: () => window.open(calendarUrl(rec), "_blank", "noopener") }),
-        h("button", { type: "button", class: "saved-delete", textContent: "Delete", onclick: () => { err.textContent = ""; ask(); } }));
+        isDraft ? null : h("button", { type: "button", class: "saved-calendar", textContent: "Add to calendar", onclick: () => window.open(calendarUrl(rec), "_blank", "noopener") }),
+        h("button", { type: "button", class: "saved-delete", textContent: "Discard", onclick: () => { err.textContent = ""; ask(); } }));
       const ask = () => actions.replaceChildren(
-        h("span", { class: "saved-ask" }, "Delete?"),
-        h("button", { type: "button", class: "saved-delete-yes danger", textContent: "Yes", onclick: () => run(async () => { await opts.deletePlan({ id: rec.id }); await refreshSaved(); }) }),
+        h("span", { class: "saved-ask" }, "Discard?"),
+        h("button", { type: "button", class: "saved-delete-yes danger", textContent: "Yes", onclick: () => run(async () => { await opts.deletePlan({ id: rec.id }); if (trip && trip.draftId() === rec.id) trip.setDraft(null); await refreshSaved(); }) }),
         h("button", { type: "button", class: "saved-delete-no", textContent: "No", onclick: paint }));
       paint();
-      item.append(h("div", { class: "name" }, rec.name), h("div", { class: "when" }, `${dateShort(rec.created_at)} ${time(rec.created_at)}`), chips, actions, err);
+      const when = isDraft ? `${rec.options} option${rec.options === 1 ? "" : "s"} · updated ${time(rec.updated_at || rec.created_at)}` : `${dateShort(rec.created_at)} ${time(rec.created_at)}`;
+      item.append(h("div", { class: "name" }, rec.name), h("div", { class: "when" }, when), isDraft ? null : chips, actions, err);
       return item;
     }
     if (savedBox) savedBox.addEventListener("toggle", () => { if (savedBox.open) refreshSaved(); });
@@ -1612,9 +1742,9 @@
         if (editing && !(data.plan && data.plan.options.some((o) => o.id === editing.id))) editing = null;
         drawPlan(data.plan);
         drawList(data);
-        if (trip) { trip.setMembers(data.party_members || [], opts.userName); trip.show(data.plan); }
+        if (trip) { trip.setMembers(data.party_members || [], opts.userName); trip.setRules(data.party_rules || []); trip.show(data.plan); }
         selected = null;
-        if (data.plan) { // the first option is shown in colour, folded; after an edit the same option stays selected and open
+        if (data.plan && data.plan.options.length) { // the first option is shown in colour, folded; after an edit the same option stays selected and open
           const want = freshOpen ? data.plan.selected_option_id : keep && keep.id;
           const at = want ? data.plan.options.findIndex((o) => o.id === want) : -1;
           select(at >= 0 ? at : 0, false);

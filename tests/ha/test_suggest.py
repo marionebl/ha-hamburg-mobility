@@ -10,7 +10,7 @@ AUTO = "https://places.googleapis.com/v1/places:autocomplete"
 AIR = "https://airquality.googleapis.com/v1/currentConditions:lookup"
 SUGGEST = "/api/hamburg_mobility/suggest"
 GOOGLE_REPLY = {"suggestions": [
-    {"placePrediction": {"placeId": "ChIJ-abc_1", "text": {"text": "Cafe Muster, Beispielweg 1, Hamburg"},
+    {"placePrediction": {"placeId": "ChIJ-abc_1", "types": ["cafe", "food"], "text": {"text": "Cafe Muster, Beispielweg 1, Hamburg"},
                          "structuredFormat": {"mainText": {"text": "Cafe Muster"}, "secondaryText": {"text": "Beispielweg 1, Hamburg"}}}},
     {"queryPrediction": {"text": {"text": "cafe"}}},
     {"placePrediction": {"placeId": "ChIJ-def", "text": {"text": "Cafe Probe, Hamburg"}}},
@@ -39,8 +39,8 @@ async def test_google_path_returns_label_secondary_and_place_value(hass, setup, 
     api.post(AUTO, payload=GOOGLE_REPLY, repeat=True)
     await setup({"google_server_api_key": KEY})
     items = await _get(hass_client, "cafe", "tok-1")
-    assert items == [{"label": "Cafe Muster", "secondary": "Beispielweg 1, Hamburg", "value": "place:ChIJ-abc_1"},
-                     {"label": "Cafe Probe, Hamburg", "secondary": "", "value": "place:ChIJ-def"}]
+    assert items == [{"label": "Cafe Muster", "secondary": "Beispielweg 1, Hamburg", "value": "place:ChIJ-abc_1", "types": ["cafe", "food"]},
+                     {"label": "Cafe Probe, Hamburg", "secondary": "", "value": "place:ChIJ-def", "types": []}]
     body = _posts(api)[0]
     assert body["json"]["input"] == "cafe" and body["json"]["sessionToken"] == "tok-1" and body["json"]["languageCode"] == "de"
     circle = body["json"]["locationBias"]["circle"]

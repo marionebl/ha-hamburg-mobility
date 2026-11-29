@@ -15,18 +15,18 @@ def _calls(m, method):
 
 async def test_place_details_returns_the_place_and_caches_for_a_day(api, session):
     from hm_core import google
-    google._PLACE_CACHE.clear()
+    google._PLACE_CACHE.clear(); google._PLACE_TYPES.clear()
     api.get(DETAILS, payload={"displayName": {"text": "Cafe Muster"}, "location": {"latitude": 53.559, "longitude": 9.806}}, repeat=True)
     client = GoogleClient(session, KEY)
     assert await client.place_details("ChIJ-abc_1") == Place("Cafe Muster", 53.559, 9.806)
     assert await client.place_details("ChIJ-abc_1", "tok") == Place("Cafe Muster", 53.559, 9.806)
     calls = _calls(api, "GET")
-    assert len(calls) == 1 and calls[0]["headers"]["X-Goog-FieldMask"] == "displayName,location" and calls[0]["headers"]["X-Goog-Api-Key"] == KEY
+    assert len(calls) == 1 and calls[0]["headers"]["X-Goog-FieldMask"] == "displayName,location,types" and calls[0]["headers"]["X-Goog-Api-Key"] == KEY
 
 
 async def test_place_details_errors_never_contain_the_key_and_bad_ids_are_refused(api, session):
     from hm_core import google
-    google._PLACE_CACHE.clear()
+    google._PLACE_CACHE.clear(); google._PLACE_TYPES.clear()
     api.get(DETAILS, status=403, payload={}, repeat=True)
     client = GoogleClient(session, KEY)
     with pytest.raises(GoogleError) as err:

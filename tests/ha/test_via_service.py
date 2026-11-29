@@ -18,9 +18,11 @@ async def test_plan_trip_passes_via_and_stay(hass, setup, call, monkeypatch):
     assert seen["via"] == [(53.56, 9.93)] and seen["stay_min"] == [30]  # stops resolve like origin/destination
 
 
-async def test_plan_trip_rejects_three_stops_and_arrive_by(hass, setup, call):
+async def test_plan_trip_rejects_three_stops_and_accepts_arrive_by(hass, setup, call):
     await setup()
     with pytest.raises((ServiceValidationError, Exception)):
         await call("plan_trip", destination="Blankenese", via=["a", "b", "c"])
-    with pytest.raises(ServiceValidationError, match="not supported with stops"):
-        await call("plan_trip", destination="Blankenese", when="2026-12-05T09:00:00", arrive_by=True, via=["53.56,9.93"])
+    # arrive_by with stops: the time applies to the first stop
+    res = await call("plan_trip", origin="Hoheluftbrücke", destination="Blankenese", when="2026-12-05T09:00:00",
+                     arrive_by=True, via=["53.56,9.93"], profile="alone")
+    assert "options" in res

@@ -44,4 +44,4 @@ def _clear_caches():
     cambio._CACHE.clear()
     tr._GEOCODE_CACHE.clear()
     import hm_core.google as google
-    google._PLACE_CACHE.clear()
+    google._PLACE_CACHE.clear(); google._PLACE_TYPES.clear()

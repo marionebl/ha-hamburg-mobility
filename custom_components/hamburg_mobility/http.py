@@ -17,7 +17,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import CONF_GOOGLE_MAPS_API_KEY, DOMAIN
 from .core import GoogleClient, GoogleError, TransitousClient, TransitousError
-from .data import entry_contact, google_server_key, home_location, party_roster, settings
+from .data import entry_contact, google_server_key, home_location, party_roster, party_rules, settings
 from .services import FEEDBACK_SCHEMA, add_feedback
 
 
@@ -30,7 +30,7 @@ class HamburgMobilityMapView(HomeAssistantView):
         hass = request.app[KEY_HASS]
         body: dict[str, Any] = {
             "cambio": [], "getaround": [], "stadtrad": {"stations": [], "vehicles": []},
-            "plan": None, "feedback": [], "errors": {}, "party_members": [], "map_provider": "osm", "generated_at": datetime.now(timezone.utc).isoformat(),
+            "plan": None, "feedback": [], "errors": {}, "party_members": [], "party_rules": [], "map_provider": "osm", "generated_at": datetime.now(timezone.utc).isoformat(),
         }
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if entries:
@@ -44,6 +44,7 @@ class HamburgMobilityMapView(HomeAssistantView):
                 body["stadtrad"] = d.stadtrad.data
                 body["errors"]["stadtrad"] = d.stadtrad.error
             body["party_members"] = party_roster(entries[0])
+            body["party_rules"] = party_rules(entries[0])
             body["plan"] = d.last_plan
             body["feedback"] = d.feedback.for_plan(d.last_plan) if d.last_plan else []
         return self.json(body)
@@ -66,7 +67,7 @@ class HamburgMobilityFeedbackView(HomeAssistantView):
 SUGGEST_MIN_CHARS = 3
 SUGGEST_TTL_S = 600
 SUGGEST_MAX_CACHE = 300
-_SUGGEST_CACHE: dict[tuple[str, bool], tuple[float, list[dict[str, str]]]] = {}
+_SUGGEST_CACHE: dict[tuple[str, bool], tuple[float, list[dict[str, Any]]]] = {}
 
 
 class HamburgMobilitySuggestView(HomeAssistantView):
@@ -89,7 +90,7 @@ class HamburgMobilitySuggestView(HomeAssistantView):
         if hit and time.monotonic() - hit[0] < SUGGEST_TTL_S:
             return self.json(hit[1])
         session = async_get_clientsession(hass)
-        items: list[dict[str, str]] | None = None
+        items: list[dict[str, Any]] | None = None
         if key:
             try:
                 items = await GoogleClient(session, key).autocomplete(q, (request.query.get("session") or "")[:100] or None,
@@ -131,4 +132,4 @@ class HamburgMobilityPlaceView(HomeAssistantView):
             return self.json_message(str(err), 400 if "Invalid" in str(err) else 502)
         if place is None:
             return self.json_message("Unknown place", 404)
-        return self.json({"label": place.name})
+        return self.json({"label": place.name, "types": GoogleClient.types_for(place_id)})

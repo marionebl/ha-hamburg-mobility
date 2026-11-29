@@ -21,7 +21,7 @@ from .core import (
 from .core.gbfs import GbfsStation
 from .core.geo import haversine_m
 from .core.rules import BERLIN
-from .saved_plans import strip_geometry, summary
+from .saved_plans import DRAFT, PLANNED, strip_geometry, summary
 from .data import HmData, entry_contact, google_server_key, party_members, resolve_place, resolve_stop, settings
 
 _NETWORK_ERRORS = (TransitousError, aiohttp.ClientError, TimeoutError)
@@ -40,6 +40,7 @@ PLAN_SCHEMA = vol.Schema({
     vol.Optional("exclude"): vol.All(cv.ensure_list, [cv.string]),
     vol.Optional("stay_min"): vol.All(cv.ensure_list, [vol.All(vol.Coerce(int), vol.Range(min=0, max=1440))],
                                       vol.Length(max=2)),
+    vol.Optional("draft_id"): cv.string,
 })
 SHARING_SCHEMA = vol.Schema({
     vol.Optional("location"): cv.string,
@@ -85,7 +86,12 @@ PLAN_SAVE_SCHEMA = vol.Schema({
     vol.Required("option_id"): cv.string,
     vol.Optional("id"): cv.string,
 })
-PLANS_SAVED_SCHEMA = vol.Schema({vol.Optional("limit", default=20): vol.All(vol.Coerce(int), vol.Range(min=1, max=50))})
+PLANS_SAVED_SCHEMA = vol.Schema({
+    vol.Optional("limit", default=20): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+    vol.Optional("status"): vol.In([DRAFT, PLANNED]),
+})
+PLAN_DISCARD_SCHEMA = vol.All(vol.Schema({vol.Optional("id"): cv.string, vol.Optional("draft_id"): cv.string}),
+                              cv.has_at_least_one_key("id", "draft_id"))
 PLAN_ID_SCHEMA = vol.Schema({vol.Required("id"): cv.string})
 CAMBIO_BOOK_SCHEMA = vol.Schema({
     vol.Required("proposal_id"): cv.string,
@@ -165,6 +171,8 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
     full = result.to_dict()
     d.last_plan = {**full, "profile": profile.name, "party": party, "when": when.isoformat(),
                    "arrive_by": p["arrive_by"], "planned_at": dt_util.utcnow().isoformat()}
+    draft = await d.saved_plans.async_draft(d.last_plan, p.get("draft_id"))  # every plan is kept as a draft
+    d.last_plan["draft_id"] = draft["id"]
     hass.bus.async_fire(EVENT_PLAN_UPDATED, {"options": len(full["options"])})
 
     options = [o.to_dict() for o in result.options]
@@ -173,7 +181,7 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
     restricted, reason = is_bike_restricted(when)
     return {
         "origin": full["origin"], "destination": full["destination"], "notes": full["notes"],
-        "options": options,
+        "options": options, "draft_id": draft["id"],
         "cambio_return_at": full["cambio_return_at"],
         "party": party,
         "past_feedback": d.feedback.past_for(d.last_plan),
@@ -210,6 +218,13 @@ def _edited_response(hass: HomeAssistant, d: HmData, option: dict[str, Any]) -> 
     return {"option": out}
 
 
+async def _sync_draft(d: HmData) -> None:
+    """Leg edits of an open draft are part of the draft."""
+    plan = d.last_plan
+    if plan and plan.get("draft_id"):
+        await d.saved_plans.async_draft(plan, plan["draft_id"])
+
+
 async def _edit_legs(call: ServiceCall) -> ServiceResponse:
     p = call.data
     d, option = _plan_option(call.hass, p["option_id"])
@@ -217,13 +232,25 @@ async def _edit_legs(call: ServiceCall) -> ServiceResponse:
         edit_legs(option, p["first_leg"], p["last_leg"], p["action"], p.get("mode"), p.get("label"), p.get("duration_min"))
     except ValueError as err:
         raise ServiceValidationError(str(err)) from err
+    await _sync_draft(d)
     return _edited_response(call.hass, d, option)
 
 
 async def _reset_legs(call: ServiceCall) -> ServiceResponse:
     d, option = _plan_option(call.hass, call.data["option_id"])
     reset_legs(option)
+    await _sync_draft(d)
     return _edited_response(call.hass, d, option)
+
+
+async def _promote_draft(d: HmData, record: dict[str, Any]) -> None:
+    """A trip saved from a draft replaces the draft."""
+    plan = d.last_plan
+    draft_id = plan.get("draft_id") if plan else None
+    if draft_id and d.saved_plans.get(draft_id) is not None:
+        await d.saved_plans.async_delete(draft_id)
+    if plan and draft_id:
+        plan.pop("draft_id", None)  # (saving does not turn the fresh plan into an opened one, so no saved_id)
 
 
 async def _plan_save(call: ServiceCall) -> ServiceResponse:
@@ -238,11 +265,12 @@ async def _plan_save(call: ServiceCall) -> ServiceResponse:
         record = await d.saved_plans.async_save(plan, p.get("name"), option_id, p.get("id"))
     except KeyError as err:
         raise ServiceValidationError(f"Unknown saved plan id {p['id']!r}") from err
+    await _promote_draft(d, record)
     return summary(record)
 
 
 async def _plans_saved(call: ServiceCall) -> ServiceResponse:
-    return {"plans": _data(call.hass).saved_plans.newest_first(call.data["limit"])}
+    return {"plans": _data(call.hass).saved_plans.newest_first(call.data["limit"], call.data.get("status"))}
 
 
 async def _plan_open(call: ServiceCall) -> ServiceResponse:
@@ -250,9 +278,12 @@ async def _plan_open(call: ServiceCall) -> ServiceResponse:
     record = d.saved_plans.get(call.data["id"])
     if record is None:
         raise ServiceValidationError(f"Unknown saved plan id {call.data['id']!r}")
-    d.last_plan = {**copy.deepcopy(record["plan"]), "saved_id": record["id"], "selected_option_id": record["selected_option_id"]}
+    if record["status"] == DRAFT:  # a draft opens with all its options
+        d.last_plan = {**copy.deepcopy(record["plan"]), "draft_id": record["id"]}
+    else:
+        d.last_plan = {**copy.deepcopy(record["plan"]), "saved_id": record["id"], "selected_option_id": record["selected_option_id"]}
     call.hass.bus.async_fire(EVENT_PLAN_UPDATED, {"options": len(d.last_plan["options"])})
-    return {"id": record["id"], "name": record["name"], "selected_option_id": record["selected_option_id"],
+    return {"id": record["id"], "name": record["name"], "status": record["status"], "selected_option_id": record["selected_option_id"],
             "plan": strip_geometry(d.last_plan)}
 
 
@@ -262,6 +293,21 @@ async def _plan_delete(call: ServiceCall) -> ServiceResponse:
     except KeyError as err:
         raise ServiceValidationError(f"Unknown saved plan id {call.data['id']!r}") from err
     return {"deleted": call.data["id"]}
+
+
+async def _plan_discard(call: ServiceCall) -> ServiceResponse:
+    """Delete a draft or a planned trip; if it is the open plan the map is emptied."""
+    d = _data(call.hass)
+    rid = call.data.get("id") or call.data["draft_id"]
+    record = d.saved_plans.get(rid)
+    if record is None:
+        raise ServiceValidationError(f"Unknown route id {rid!r}")
+    await d.saved_plans.async_delete(rid)
+    plan = d.last_plan
+    if plan and rid in (plan.get("draft_id"), plan.get("saved_id")):
+        d.last_plan = None
+        call.hass.bus.async_fire(EVENT_PLAN_UPDATED, {"options": 0})
+    return {"discarded": rid, "status": record["status"]}
 
 
 async def _trip_feedback(call: ServiceCall) -> ServiceResponse:
@@ -439,12 +485,32 @@ async def _cambio_availability(call: ServiceCall) -> ServiceResponse:
     }
 
 
+async def _book_promotes_draft(hass: HomeAssistant, proposal_id: str) -> None:
+    """A booked car-share option turns its draft into a planned trip for that option."""
+    d = _data(hass)
+    pool = [d.last_plan] if d.last_plan and d.last_plan.get("draft_id") else []
+    pool += [r["plan"] | {"draft_id": r["id"]} for r in reversed(d.saved_plans.records) if r["status"] == DRAFT]
+    for plan in pool:
+        opt = next((o for o in plan["options"] if (o.get("availability") or {}).get("proposal_id") == proposal_id), None)
+        if opt is None:
+            continue
+        live = d.last_plan if d.last_plan and d.last_plan.get("draft_id") == plan["draft_id"] else None
+        source = live or d.saved_plans.get(plan["draft_id"])["plan"] | {"draft_id": plan["draft_id"]}
+        await d.saved_plans.async_save(source, None, opt["id"])
+        await d.saved_plans.async_delete(plan["draft_id"])
+        if live:
+            live.pop("draft_id", None)
+        hass.bus.async_fire(EVENT_PLAN_UPDATED, {"options": len(d.last_plan["options"]) if d.last_plan else 0})
+        return
+
+
 async def _cambio_book(call: ServiceCall) -> ServiceResponse:
     # Checks first, no network before all of them pass.
     _require_confirm(call, "cambio_book creates a Cambio booking that costs money")
     account = _account(call.hass)
     _require_pin(call.hass)
     booking = await _cambio_call(account.book(call.data["proposal_id"], call.data.get("projected_range")))
+    await _book_promotes_draft(call.hass, call.data["proposal_id"])
     return {"booked": True, "booking": booking}
 
 
@@ -475,6 +541,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         ("plans_saved", _plans_saved, PLANS_SAVED_SCHEMA),
         ("plan_open", _plan_open, PLAN_ID_SCHEMA),
         ("plan_delete", _plan_delete, PLAN_ID_SCHEMA),
+        ("plan_discard", _plan_discard, PLAN_DISCARD_SCHEMA),
         ("feedback_list", _feedback_list, FEEDBACK_LIST_SCHEMA),
     ):
         hass.services.async_register(DOMAIN, name, handler, schema=schema,

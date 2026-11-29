@@ -49,7 +49,7 @@ plan_trip:
       selector:
         datetime:
     via:
-      description: "Up to two stops on the way, in order (same formats as destination). Each leg is planned after the previous one; every option keeps its mode family (a Cambio car goes on from the stop, a bike_park or own-bike option never reuses a bike locked earlier). Needs a departure time: not supported with arrive_by."
+      description: "Up to two stops on the way, in order (same formats as destination). Each leg is planned after the previous one; every option keeps its mode family (a Cambio car goes on from the stop, a bike_park or own-bike option never reuses a bike locked earlier). With arrive_by the arrival time applies to the first stop; later legs depart from there."
       example: "Bahrenfeld Bahnhof"
       selector:
         text:
@@ -60,6 +60,10 @@ plan_trip:
       selector:
         text:
           multiple: true
+    draft_id:
+      description: "Update this draft instead of creating a new one (the draft_id of an earlier plan_trip response). Every plan_trip is stored as a draft; an unknown id starts a new one."
+      selector:
+        text:
     exclude:
       description: "Modes of transport to leave out, so no request is made for them. bike: the own normal bike. cargo_bike: the cargo bike (family profiles). Either leaves out its bike strategies for profiles that use it; a Cambio car is then reached on foot, or by the pickup variant when a child seat must come along. stadtrad: no StadtRAD variants. rapid: U-Bahn, S-Bahn, A-Bahn. bus. train: regional and long-distance rail. ferry. car_share: no Cambio car. Applies to every segment when via is set."
       example: "bus, ferry"
@@ -313,7 +317,7 @@ reset_legs:
 
 plan_save:
   name: Save plan
-  description: "Save one option of the last plan (with the map geometry, any leg edits and the trip query) under a name. Newest 50 are kept."
+  description: "Save one option of the last plan (with the map geometry, any leg edits and the trip query) under a name, as a planned route. Newest 50 are kept. Saving from a draft replaces the draft."
   fields:
     name:
       description: "Name of the saved plan. Default: destination, weekday, date and time."
@@ -332,24 +336,44 @@ plan_save:
         text:
 
 plans_saved:
-  name: Saved plans
-  description: "List saved plans, newest first, without geometry."
+  name: Routes
+  description: "List routes, newest first, without geometry. Each has a status: planned (a saved trip, one option) or draft (a whole plan with all options, stored automatically by plan_trip; the newest 20 are kept)."
   fields:
     limit:
-      description: "Maximum number of plans."
+      description: "Maximum number of routes."
       default: 20
       selector:
         number:
           min: 1
-          max: 50
+          max: 100
+    status:
+      description: "Only drafts or only planned trips. Both when empty."
+      selector:
+        select:
+          options:
+            - draft
+            - planned
 
 plan_open:
-  name: Open saved plan
-  description: "Make a saved plan the current plan. The map, edit_legs, reset_legs, trip_feedback and the Cambio booking button then work on it as on a fresh plan. Nothing is booked."
+  name: Open route
+  description: "Make a planned trip or a draft the current plan (a draft opens with all its options). The map, edit_legs, reset_legs, trip_feedback and the Cambio booking button then work on it as on a fresh plan. Nothing is booked."
   fields:
     id:
-      description: "Id of the saved plan."
+      description: "Id of the route (planned or draft)."
       required: true
+      selector:
+        text:
+
+plan_discard:
+  name: Discard route
+  description: "Delete a draft or a planned trip. If it is the open plan, the map is emptied."
+  fields:
+    id:
+      description: "Id of the route. Give id or draft_id."
+      selector:
+        text:
+    draft_id:
+      description: "Id of a draft (the draft_id plan_trip returned)."
       selector:
         text:
 

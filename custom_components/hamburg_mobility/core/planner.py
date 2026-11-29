@@ -626,15 +626,58 @@ async def _plan_segment(session, client, google, contact, cambio, o: Place, d: P
         options += [s for x in options if x.strategy == "bike_transit"
                     if (s := _stadtrad_transit_option(x, stadtrad, profile, when, arrive_by))]
 
-    if profile.bike == "bike":
+    if profile.bike == "bike" or _two_bikes(profile):
+        # children cannot ride a StadtRAD, so a family walks the last leg or gets no bike_park
+        park_stations = None if _two_bikes(profile) else stadtrad
         options += [s for x in options if x.strategy == "bike_transit"
-                    if (s := _bike_park_option(x, stadtrad, profile, when, arrive_by))]
+                    if (s := _bike_park_option(x, park_stations, profile, when, arrive_by))]
 
     seen: set = set()  # MOTIS returns the same trip more than once when pages overlap
     options = [x for x in options if (k := (x.strategy, x.summary, x.start)) not in seen and not seen.add(k)]
+    if _two_bikes(profile):
+        options = _second_adult(options, profile, exclude, stadtrad, o, d)
     if exclude:  # safety net: the requests above already leave excluded modes out
         options = [x for x in options if not _excluded(x, exclude)]
     return options, notes
+
+
+_RACK_M = 500  # StadtRAD station radius for the second adult
+
+
+def _two_bikes(profile: Profile) -> bool:
+    """Two adults with children ride the cargo bike and the normal bike."""
+    return profile.bike == "cargo_bike" and profile.bikes_count >= 2
+
+
+def _rack_pair(stations: list[GbfsStation] | None, a: Place, b: Place) -> dict[str, str] | None:
+    sa = _nearest(stations or [], a, _RACK_M, lambda s: s.vehicles_available is not None and s.vehicles_available >= 1)
+    sb = sa and _nearest(stations or [], b, _RACK_M, lambda s: s.docks_available is None or s.docks_available >= 1, sa.id)
+    return {"from": sa.name, "to": sb.name} if sa and sb else None
+
+
+def _second_adult(options: list[Option], profile: Profile, exclude: frozenset,
+                  stadtrad: list[GbfsStation] | None, o: Place, d: Place) -> list[Option]:
+    """Cargo-bike options also move the second adult: the normal bike, or a StadtRAD if "bike" is excluded.
+    The second adult's walks to the stations are not modelled."""
+    out = []
+    for opt in options:
+        legs = opt.legs
+        by_bike = {"bike": (o, d), "bike_park": (o, legs[1].from_place if len(legs) > 1 else None)}.get(opt.strategy)
+        if opt.strategy == "car_share" and legs[0].category == "bike" and opt.variant == "seat_by_bike":
+            by_bike = (o, legs[0].to_place)
+        if opt.strategy == "car_share" and opt.variant == "pickup" and legs[0].category == "bike":
+            opt.bikes = ["cargo_bike"]  # one adult fetches the car; the other bike stays out of it
+        if not by_bike or by_bike[1] is None:
+            out.append(opt)
+            continue
+        if "bike" not in exclude:
+            opt.bikes = ["cargo_bike", "bike"]
+        elif pair := _rack_pair(stadtrad, *by_bike):
+            opt.bikes, opt.stadtrad_for_second_adult = ["cargo_bike", "stadtrad"], pair
+        else:
+            continue  # no second bike for the other adult
+        out.append(opt)
+    return out
 
 
 MAX_VIA = 2
@@ -695,7 +738,8 @@ async def plan_trip_result(
     exclude: list[str] | None = None,
 ) -> TripResult:
     """max_options=None returns every option, rule breakers ranked last (used by tests of the strategies).
-    via: up to two stops (departure queries only), stay_min the minutes spent at each."""
+    via: up to two stops, stay_min the minutes spent at each. With arrive_by the arrival time applies to the
+    first stop; the later segments depart from there."""
     via, stay_min = via or [], list(stay_min or [])
     if unknown := sorted(set(exclude or []) - set(EXCLUDE_IDS)):
         raise ValueError(f"Unknown mode {', '.join(unknown)}; valid: {', '.join(EXCLUDE_IDS)}")
@@ -704,8 +748,6 @@ async def plan_trip_result(
         raise ValueError(f"At most {MAX_VIA} stops are supported")
     if len(stay_min) > len(via) or any(m < 0 for m in stay_min):
         raise ValueError("stay_min needs one non-negative number per stop")
-    if via and arrive_by:
-        raise ValueError("Arrive by is not supported with stops")
     stay_min += [0] * (len(via) - len(stay_min))
     profile = PROFILES[profile] if isinstance(profile, str) else profile
     when = when.replace(tzinfo=BERLIN) if when.tzinfo is None else when
@@ -742,9 +784,10 @@ async def plan_trip_result(
         options = combined
         if not options:
             notes.append(f"stop {n}: no matching connection after the stay")
-    options = _select(options, when, arrive_by, notes, max_options)
+    by_end = arrive_by and not via  # with stops the trip is ranked by its final arrival
+    options = _select(options, when, by_end, notes, max_options)
     if any(_is_ride(l) for x in options for l in x.legs if not _has_stay(x)):
-        options = await _route_stadtrad(client, options, when, arrive_by)
+        options = await _route_stadtrad(client, options, when, by_end)
     if haversine_m(o.lat, o.lon, points[1].lat, points[1].lon) < CAR_MIN_TRIP_M:
         notes.append(f"car_share: skipped, trip under {CAR_MIN_TRIP_M / 1000:.0f} km")
     for i, opt in enumerate(options, 1):

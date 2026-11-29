@@ -33,7 +33,7 @@ def _clear_core_caches():
     cambio._CACHE.clear()
     transitous._GEOCODE_CACHE.clear()
     from custom_components.hamburg_mobility.core import google
-    google._PLACE_CACHE.clear()
+    google._PLACE_CACHE.clear(); google._PLACE_TYPES.clear()
 
 
 @pytest.fixture

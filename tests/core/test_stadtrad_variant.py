@@ -306,8 +306,7 @@ async def test_bike_park_long_egress_uses_stadtrad_or_gives_up(session, api, mon
     assert "bike_park" not in await _bt(session, stations=[BT_START])
 
 
-async def test_bike_park_needs_an_own_bike_that_fits_a_rack(session, api):
-    assert "bike_park" not in await _bt(session, profile="family")
+async def test_bike_park_needs_an_own_bike(session, api):
     none = Profile("walker", 1, 0, 0, "none", 0)
     assert "bike_park" not in await _bt(session, profile=none)
 

@@ -204,3 +204,20 @@ def test_screenshot_two_stops_400px_dark(browser):
       hm.style.setProperty('--secondary-text-color', '#9b9b9b'); hm.style.setProperty('--divider-color', 'rgba(255,255,255,.3)'); }""")
     if os.environ.get("HM_SHOT_DIR"):
         page.locator("form.trip").screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_stops400.png")
+
+
+def test_arrive_by_reads_arrive_at_1st_stop_by_with_stops_and_sends_both(browser):
+    page = _page(browser, PLAN)
+    arrive = page.locator(".seg button", has_text="Arrive")
+    assert arrive.first.inner_text() == "Arrive by"
+    page.click("button.add-stop")
+    assert arrive.first.inner_text() == "Arrive at 1st stop by"
+    page.click("button.add-stop")
+    assert arrive.first.inner_text() == "Arrive at 1st stop by"
+    arrive.first.click()
+    page.fill("input[name=destination]", "Dov Ziel"); page.fill(".stop-row >> nth=0 >> input[name=stop]", "Ben Stop")
+    page.evaluate("window.sent = null"); page.click("button[type=submit]"); page.wait_for_function("window.sent")
+    sent = page.evaluate("window.sent")
+    assert sent["arrive_by"] is True and sent["via"] == ["Ben Stop"]
+    page.click(".stop-row >> nth=1 >> button.stop-remove"); page.click(".stop-row >> nth=0 >> button.stop-remove")
+    assert arrive.first.inner_text() == "Arrive by" and page.locator(".seg button.on", has_text="Arrive").count() == 1

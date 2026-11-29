@@ -82,6 +82,8 @@ class Option(_Serializable):
     availability: dict[str, Any] | None = None  # car_share only: Cambio availability check
     variant: str | None = None  # car_share only: direct | seat_by_bike | pickup
     bike_parking: dict[str, Any] | None = None  # bike_park only: stop, secured spaces, bookable_daily
+    bikes: list[str] | None = None  # cargo-bike parties: the bikes that ride, e.g. [cargo_bike, bike]
+    stadtrad_for_second_adult: dict[str, str] | None = None  # {"from": station, "to": station}
 
 
 @dataclass
@@ -124,5 +126,5 @@ PROFILES: dict[str, Profile] = {
     "adult_child": Profile("adult_child", 1, 1, 0, "bike", 1),
     "adult_two_children": Profile("adult_two_children", 1, 1, 1, "bike", 1),
     "two_adults": Profile("two_adults", 2, 0, 0, "bike", 2),
-    "family": Profile("family", 2, 1, 1, "cargo_bike", 1),
+    "family": Profile("family", 2, 1, 1, "cargo_bike", 2)  # cargo bike and the normal bike,
 }

@@ -121,9 +121,9 @@ async def test_cargo_bike_is_its_own_id(session, api):
 
 
 async def test_bike_and_cargo_bike_do_not_affect_each_others_profiles(session, api):
-    both = {o.variant for o in (await _family(session, ["bike"])).options if o.strategy == "car_share"}
-    assert both == {"seat_by_bike", "pickup"}
-    assert any(o.strategy == "bike_transit" for o in (await _family(session, ["bike"])).options)
+    res = await _family(session, ["bike"])  # the second adult needs a StadtRAD: none configured here
+    assert {o.variant for o in res.options if o.strategy == "car_share"} == {"pickup"}
+    assert any(o.strategy == "bike_transit" for o in res.options)
     alone = await _plan(session, ["cargo_bike"])
     assert {"bike", "bike_transit", "bike_park"} <= {o.strategy for o in alone.options}
 

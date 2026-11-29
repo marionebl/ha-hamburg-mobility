@@ -82,7 +82,7 @@ def browser():
         b.close()
 
 
-def _page(browser, plan, google=False, dark=False, size="desktop", data=None, user=None):
+def _page(browser, plan, google=False, dark=False, size="desktop", data=None, user=None, folded=False):
     page = browser.new_page(viewport=dict(zip(("width", "height"), SIZES[size])))
     page.set_default_timeout(5000)
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
@@ -94,13 +94,15 @@ def _page(browser, plan, google=False, dark=False, size="desktop", data=None, us
     page.add_script_tag(path=MAP_JS)
     page.evaluate("""([data, google, dark, userName]) => {
       const opts = { dark, userName, postFeedback: async (b) => ({ ...b, verdict: b.verdict }),
-        planTrip: async (d) => { window.sent = d; (window.sentAll ||= []).push(d); return { notes: [] }; },
-        placeLabel: async (id) => { (window.placeCalls ||= []).push(id); return { label: 'Museum ' + id }; },
+        planTrip: async (d) => { window.sent = d; (window.sentAll ||= []).push(d); return { notes: [], ...(window.planReply || {}) }; },
+        placeLabel: async (id) => { (window.placeCalls ||= []).push(id); return { label: 'Museum ' + id, types: (window.placeTypes || {})[id] || [] }; },
         suggest: async (q, token) => { (window.suggestCalls ||= []).push([q, token]); return window.suggestions || []; } };
       if (google) opts.provider = "google";
       window.view = HmMap.mount(document.getElementById("app"), google ? window.google.maps : window.L, opts);
       window.view.update(data);
     }""", [dict(data or DATA, plan=plan), google, dark, user])
+    if not folded:  # party and modes are folded by default; most tests work with them open
+        page.evaluate("() => { const b = document.querySelector('.pm-sum'); if (b && document.querySelector('.pm-body').hidden) b.click(); }")
     return page
 
 

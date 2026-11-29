@@ -25,7 +25,7 @@ def test_every_combination_of_members_gives_the_expected_profile():
             else:
                 children = counts[1] + counts[2]
                 assert p.bike == ("cargo_bike" if counts[0] == 2 and children else "bike")
-                assert p.bikes_count == (1 if children else counts[0])
+                assert p.bikes_count == (2 if p.bike == "cargo_bike" else 1 if children else counts[0])
     assert len(seen) == 8  # 2 x 2 x 2 count combinations with an adult
 
 

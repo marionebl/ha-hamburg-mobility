@@ -26,10 +26,12 @@ def later_segments(monkeypatch, api):
     api.state["date"] = "2026-12-05"
     orig, first = TransitousClient.plan, []
 
-    async def plan(self, o, d, when, *a, **kw):
-        res = await orig(self, o, d, when, *a, **kw)
+    async def plan(self, o, d, when, arrive_by=False, *a, **kw):
+        res = await orig(self, o, d, when, arrive_by, *a, **kw)
         base = first[0] if first else first.append(when) or when
         delta = when - base + (timedelta(hours=1) if when != base else timedelta())  # the next departures
+        if arrive_by:  # the recordings ignore arriveBy: let every trip end at the requested time
+            delta = when - max(l.end for legs in [*res.itineraries, *res.direct] for l in legs)
         for legs in [*res.itineraries, *res.direct]:
             for l in legs:
                 l.start, l.end = l.start + delta, l.end + delta
@@ -43,8 +45,8 @@ def _split(o):
     return o.legs[:i], o.legs[i], o.legs[i + 1:]
 
 
-async def _plan(session, stay=None, profile="alone", **kw):
-    res = await plan_trip_result(session, ORIGIN, "Blankenese", SAT, False, profile, via=[VIA],
+async def _plan(session, stay=None, profile="alone", arrive_by=False, **kw):
+    res = await plan_trip_result(session, ORIGIN, "Blankenese", SAT, arrive_by, profile, via=[VIA],
                                  stay_min=stay, **kw)
     return res, [o for o in res.options if any(l.category == "stay" for l in o.legs)]
 
@@ -102,10 +104,10 @@ async def test_own_bike_locked_in_the_first_segment_is_not_reused(session, api):
     assert _combine(a, b, Place("v", 1, 1), 0) is None
 
 
-async def test_more_than_two_stops_and_arrive_by_are_rejected(session, api):
-    for kw in ({"via": [VIA, VIA, VIA]}, {"via": [VIA], "arrive_by": True}, {"via": [VIA], "stay_min": [1, 2]}):
+async def test_more_than_two_stops_are_rejected(session, api):
+    for kw in ({"via": [VIA, VIA, VIA]}, {"via": [VIA], "stay_min": [1, 2]}):
         with pytest.raises(ValueError):
-            await _plan_trip_result(session, ORIGIN, "Blankenese", SAT, **{"arrive_by": False, **kw})
+            await _plan_trip_result(session, ORIGIN, "Blankenese", SAT, **kw)
     assert api.calls == []
 
 
@@ -126,3 +128,26 @@ async def test_place_ids_resolve_through_google_details(session, monkeypatch):
         await _resolve(client, "place:zzz", GoogleClient(session, "k"))
     with pytest.raises(ValueError):
         await _resolve(client, "place:abc", None)
+
+
+async def test_arrive_by_applies_to_the_first_stop(session, api):
+    res, opts = await _plan(session, [20], arrive_by=True)
+    assert opts
+    for o in opts:
+        before, stay, after = _split(o)
+        assert before[-1].end <= SAT  # segment 1 arrives in time
+        assert stay.start == before[-1].end and after[0].start >= stay.end
+        assert after[0].start >= before[-1].end + timedelta(minutes=20) and stay.duration_s >= 20 * 60
+    assert {"transit", "car_share"} <= {o.strategy for o in opts}
+
+
+async def test_arrive_by_car_share_keeps_one_cambio_window(session, api):
+    from test_cambio_account import REQUEST, sent_re
+    _proposals(api, _at(proposal("near"), "Near", 53.5800, 9.9770))
+    acc = CambioAccount(session, "me@example.com", "pw")
+    res, opts = await _plan(session, [30], arrive_by=True, cambio=acc, return_at=RETURN)
+    car = next(o for o in opts if o.strategy == "car_share")
+    assert car.availability["checked"] and _split(car)[0][-1].end <= SAT
+    (req,) = sent_re(api, "POST", REQUEST)
+    period = req["json"]["data"]["bookingPeriod"]
+    assert period["begin"] < "2026-12-05T07:30" and period["end"] == "2026-12-05T17:30"

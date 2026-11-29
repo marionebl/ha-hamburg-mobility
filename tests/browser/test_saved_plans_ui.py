@@ -44,7 +44,7 @@ def test_saved_list_is_collapsed_and_renders_name_date_and_chips(browser):
     _open_list(page)
     page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.saved-item').length === 2")
     first = _q(page, ".saved-item >> nth=0").inner_text()
-    assert first.startswith("Weekend away") and "03.12." in first and "Open" in first and "Delete" in first
+    assert first.startswith("Weekend away") and "03.12." in first and "Open" in first and "Discard" in first
     assert _q(page, ".saved-item >> nth=0 >> .chips .chip").count() == 3 and "U1" in first
     assert _calls(page) == []  # listing does not call anything but the list
 
@@ -72,13 +72,13 @@ def test_delete_asks_first_and_no_cancels(browser):
     _open_list(page)
     page.wait_for_function("document.querySelectorAll && document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.saved-item').length === 2")
     _q(page, ".saved-item >> nth=0 >> button.saved-delete").click()
-    assert "Delete?" in _q(page, ".saved-item >> nth=0").inner_text() and _calls(page) == []
+    assert "Discard?" in _q(page, ".saved-item >> nth=0").inner_text() and _calls(page) == []
     _q(page, ".saved-item >> nth=0 >> button.saved-delete-no").click()
     assert _q(page, ".saved-item >> nth=0 >> button.saved-delete").count() == 1 and _calls(page) == []
     _q(page, ".saved-item >> nth=0 >> button.saved-delete").click()
     _q(page, ".saved-item >> nth=0 >> button.saved-delete-yes").click()
     page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.saved-item').length === 1")
-    assert _calls(page) == [["hamburg_mobility", "plan_delete", {"id": "s3"}, None, False, True]]
+    assert _calls(page) == [["hamburg_mobility", "plan_discard", {"id": "s3"}, None, False, True]]
     assert "Pickup trip" in _q(page, ".saved-item").inner_text()
 
 

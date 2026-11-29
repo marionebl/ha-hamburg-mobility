@@ -20,7 +20,7 @@ def _plan(availability):
     return dict(PLAN, options=[transit, cs])
 
 
-def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=None, states=None):
+def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=None, states=None, folded=False, rules=None):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(5000)
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
@@ -32,7 +32,7 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=
     if pre:
         pre(page)  # extra routes, registered last so they win
     page.goto("https://hm.test/index.html")
-    data = dict(DATA, plan=plan or _plan(availability), map_provider="osm", party_members=members or [])
+    data = dict(DATA, plan=plan or _plan(availability), map_provider="osm", party_members=members or [], party_rules=rules or [])
     page.evaluate("""async ([data, mode, states]) => {
       await import('/hamburg-mobility-panel.js?v=t');
       window.opened = []; window.open = (...a) => { window.opened.push(a); return null; }; window.calls = []; window.saved = []; window.cur = null; window.openData = null; window.mode = mode; window.release = null;
@@ -49,6 +49,7 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=
           window.calls.push(args);
           if (svc === 'plan_open') { window.cur = window.openData; return { response: {} }; }
           if (svc === 'plan_save') return { response: {} };
+          if (svc === 'plan_discard') { window.saved = window.saved.filter((p) => p.id !== args[2].id); window.discarded = args[2]; if (args[2].draft_id || args[2].id === (window.cur && window.cur.plan && (window.cur.plan.saved_id || window.cur.plan.draft_id))) window.cur = { ...(window.cur || {}), plan: null }; return { response: { discarded: 'x' } }; }
           if (svc === 'plan_delete') { window.saved = window.saved.filter((p) => p.id !== args[2].id); return { response: { deleted: args[2].id } }; }
           if (window.mode === 'slow') await new Promise((r) => { window.release = r; });
           if (window.mode === 'error') throw new Error('Proposal expired');
@@ -58,6 +59,8 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=
       };
     }""", [data, mode, states or {}])
     page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length >= 1")
+    if not folded:  # party and modes are folded by default; most tests work with them open
+        page.evaluate("() => { const r = document.querySelector('hamburg-mobility-panel').shadowRoot; const b = r.querySelector('.pm-sum'); if (b && r.querySelector('.pm-body').hidden) b.click(); }")
     return page
 
 

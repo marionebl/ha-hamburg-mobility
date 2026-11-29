@@ -164,3 +164,44 @@ def test_screenshot_typeahead_zone_and_places_dark(browser):
     _zone_and_places(page)
     if os.environ.get("HM_SHOT_DIR"):
         page.locator("form.trip").screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_typeahead_zone.png")
+
+
+ALL_ZONES = [{"id": "zone.depot", "name": "Depot", "lat": 53.61, "lon": 10.02, "icon": "mdi:warehouse"},
+             {"id": "zone.cafe", "name": "Cafe", "lat": 53.58, "lon": 9.97, "icon": "mdi:coffee"},
+             {"id": "zone.home", "name": "Home", "lat": 53.60, "lon": 9.99, "icon": "mdi:home"}] + [
+    {"id": f"zone.z{i}", "name": f"Zeta {i}", "lat": 53.5 + i / 100, "lon": 9.9, "icon": "mdi:map-marker"} for i in range(5)]
+
+
+def test_focusing_an_empty_field_lists_all_zones_home_first_scrollable_without_a_request(browser):
+    page = _page(browser, PLAN)
+    page.evaluate("(z) => window.view.setZones(z)", ALL_ZONES)
+    page.evaluate("window.suggestCalls = []")
+    page.click("input[name=destination]")
+    page.wait_for_selector(".sugg-item")
+    names = page.eval_on_selector_all(".sugg-item .s-main", "els => els.map((e) => e.textContent)")
+    assert names == ["Home", "Cafe", "Depot"] + [f"Zeta {i}" for i in range(5)]  # Home first, then alphabetical
+    box = page.locator(".sugg:not([hidden])").bounding_box()
+    assert 150 <= box["height"] <= 260 and page.locator(".sugg:not([hidden])").evaluate("e => e.scrollHeight > e.clientHeight && getComputedStyle(e).overflowY === 'auto'")
+    page.wait_for_timeout(500)
+    assert page.evaluate("window.suggestCalls.length") == 0
+    page.keyboard.press("ArrowDown"); page.keyboard.press("Enter")
+    assert page.input_value("input[name=destination]") == "Home"  # arrows and Enter work as before
+    page.fill("input[name=origin]", "")
+    page.click("input[name=origin]"); page.wait_for_selector(".sugg-item")
+    page.keyboard.press("Escape")
+    assert page.locator(".sugg-item").count() == 0  # Esc closes
+
+
+def test_typing_filters_the_zones_and_three_letters_append_place_results(browser):
+    page = _page(browser, PLAN)
+    page.evaluate("(z) => window.view.setZones(z)", ALL_ZONES)
+    page.evaluate("window.suggestions = [{ label: 'Cafe Muster', secondary: 'Beispielweg 1, Hamburg', value: 'p1' }]; window.suggestCalls = []")
+    page.click("input[name=destination]")
+    page.locator("input[name=destination]").press_sequentially("c")
+    assert page.eval_on_selector_all(".sugg-item .s-main", "els => els.map((e) => e.textContent)") == ["Cafe"]
+    assert page.evaluate("window.suggestCalls.length") == 0
+    page.locator("input[name=destination]").press_sequentially("af")
+    page.wait_for_function("window.suggestCalls.length === 1 && document.querySelectorAll('.sugg-item').length === 2")
+    assert page.eval_on_selector_all(".sugg-item .s-main", "els => els.map((e) => e.textContent)") == ["Cafe", "Cafe Muster"]
+    page.fill("input[name=destination]", "")  # clearing offers all zones again
+    page.wait_for_function("document.querySelectorAll('.sugg-item').length === 8")

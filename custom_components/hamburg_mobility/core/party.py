@@ -1,6 +1,8 @@
 """Household members and the travel Profile built from who travels."""
 from __future__ import annotations
 
+import re
+
 from .models import PROFILES, Profile
 
 KINDS = ("adult", "booster", "seat")  # seat: needs an own child seat; booster: uses the car's booster
@@ -32,6 +34,35 @@ def parse_party(raw: str | None) -> list[tuple[str, str, str]]:
     return members
 
 
+_ZONE_KEY = re.compile(r"zone\.[a-z0-9_]+")
+_TYPE_KEY = re.compile(r"type:[a-z0-9_]+")
+
+
+def parse_party_rules(raw: str | None, names: list[str]) -> list[tuple[str, list[str]]]:
+    """'key=Name+Name, key=Name' to [(key, [names])]. key is a zone entity id or 'type:<google place type>'; the names must be
+    party members (matched ignoring case, returned as configured). Raises ValueError whose text is an error code."""
+    known = {n.lower(): n for n in names}
+    rules: list[tuple[str, list[str]]] = []
+    for part in (raw or "").split(","):
+        if not part.strip():
+            continue
+        key, sep, rest = (x.strip() for x in part.partition("="))
+        if not sep:
+            raise ValueError("invalid_rule_format")
+        key = key.lower()
+        if not (_ZONE_KEY.fullmatch(key) or _TYPE_KEY.fullmatch(key)):
+            raise ValueError("invalid_rule_key")
+        who = [w.strip() for w in rest.split("+") if w.strip()]
+        if not who:
+            raise ValueError("invalid_rule_format")
+        if any(w.lower() not in known for w in who):
+            raise ValueError("unknown_rule_member")
+        if key in (k for k, _ in rules):
+            raise ValueError("duplicate_rule_key")
+        rules.append((key, list(dict.fromkeys(known[w.lower()] for w in who))))
+    return rules
+
+
 def parse_party_members(raw: str | None) -> list[tuple[str, str]]:
     """'Name=kind[@icon], ...' to [(name, kind)]; the icon only matters for the panel."""
     return [(n, k) for n, k, _ in parse_party(raw)]
@@ -47,4 +78,5 @@ def profile_for(adults: int, booster_children: int, seat_children: int) -> Profi
             return p
     children = booster_children + seat_children
     bike = "cargo_bike" if adults >= 2 and children else "bike"
-    return Profile("custom", adults, booster_children, seat_children, bike, 1 if children else adults)
+    count = 2 if bike == "cargo_bike" else 1 if children else adults  # cargo bike plus the normal bike
+    return Profile("custom", adults, booster_children, seat_children, bike, count)

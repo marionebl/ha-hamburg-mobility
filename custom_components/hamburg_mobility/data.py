@@ -11,10 +11,10 @@ from homeassistant.helpers.location import has_location
 
 from .const import (
     CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_GOOGLE_SERVER_API_KEY, CONF_STADTRAD_API_KEY,
-    CONF_PARTY_MEMBERS, CONF_STADTRAD_CLIENT_ID, CONF_STOPS,
+    CONF_PARTY_MEMBERS, CONF_PARTY_RULES, CONF_STADTRAD_CLIENT_ID, CONF_STOPS,
 )
 from .coordinator import DeparturesCoordinator, SourceCoordinator
-from .core import CambioAccount, TransitousClient, parse_party, parse_party_members
+from .core import CambioAccount, TransitousClient, parse_party, parse_party_members, parse_party_rules
 from .feedback import FeedbackStore
 from .saved_plans import SavedPlansStore
 
@@ -78,6 +78,15 @@ def party_members(entry: ConfigEntry) -> list[tuple[str, str]]:
     try:
         return parse_party_members(settings(entry).get(CONF_PARTY_MEMBERS))
     except ValueError:  # the flow validates; a hand-edited entry just has no party
+        return []
+
+
+def party_rules(entry: ConfigEntry) -> list[dict[str, Any]]:
+    """The destination rules for the map endpoint: [{key, members}]."""
+    try:
+        names = [n for n, _ in parse_party_members(settings(entry).get(CONF_PARTY_MEMBERS))]
+        return [{"key": k, "members": m} for k, m in parse_party_rules(settings(entry).get(CONF_PARTY_RULES), names)]
+    except ValueError:
         return []
 
 

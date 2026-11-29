@@ -20,4 +20,4 @@ async def test_plan_trip_resolves_a_place_id_with_place_details(hass, setup, cal
     res = await call("plan_trip", **PLAN, profile="alone")
     assert res["destination"]["name"] == "Cafe Muster" and abs(res["destination"]["lat"] - 53.559) < 1e-6
     sent = _gets(api)
-    assert len(sent) == 1 and sent[0]["headers"]["X-Goog-FieldMask"] == "displayName,location" and sent[0]["headers"]["X-Goog-Api-Key"] == KEY
+    assert len(sent) == 1 and sent[0]["headers"]["X-Goog-FieldMask"] == "displayName,location,types" and sent[0]["headers"]["X-Goog-Api-Key"] == KEY
