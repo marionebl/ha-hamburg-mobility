@@ -8,6 +8,7 @@ from pathlib import Path
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
@@ -17,6 +18,7 @@ from .const import (
     STADTRAD_INTERVAL, STATIC_URL,
 )
 from .coordinator import DeparturesCoordinator, SourceCoordinator
+from .core import rules
 from .core import GETAROUND_HAMBURG, STADTRAD_HAMBURG, CambioClient, GbfsClient, GoogleClient, TransitousClient
 from .data import (
     HmConfigEntry, HmData, build_cambio_account, entry_contact, google_server_key, home_location, parse_stops,
@@ -57,6 +59,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: HmConfigEntry) -> bool:
     session = async_get_clientsession(hass)
+    # The holidays package imports its country module on first use; HA flags that import in the event loop.
+    year = dt_util.now().year
+    for y in (year, year + 1):
+        await hass.async_add_executor_job(rules._hh_holidays, y)
     contact = entry_contact(entry)
     cfg = settings(entry)
 

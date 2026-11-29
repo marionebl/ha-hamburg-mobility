@@ -42,7 +42,7 @@ def test_rail_markers_and_the_magnifier_only_in_the_focused_input(browser):
     hollow = lambda sel: page.eval_on_selector(sel, "e => e.innerHTML")
     assert 'fill="none"' in hollow(".rail-start") and hollow(".rail-start") == hollow(".rail-stop")  # every row but the last: a hollow circle
     assert "M12 3a6 6" in hollow(".rail-end")  # only the last row is the red pin
-    assert page.locator(".stop-remove svg .x-icon, .stop-remove svg.x-icon").count() == 1 and page.locator("button.add-stop svg.plus-icon").count() == 1
+    assert page.locator(".stop-row .stop-remove svg.x-icon").count() == 1 and page.locator("button.add-stop svg.plus-icon").count() == 1
     assert page.locator("button.add-stop").inner_text().strip() == "Add stop"
     assert page.locator(".rail-dots").count() == 2 and page.locator(".rail-dots .d").count() == 6  # three dots between each pair of rows
     # the markers line up with their inputs, left of them

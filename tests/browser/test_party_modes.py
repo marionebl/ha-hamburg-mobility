@@ -12,10 +12,13 @@ def test_each_member_gets_the_figure_of_the_icon_field_on_one_baseline(browser):
     page = _panel(browser, plan=PLAN, members=MEMBERS)
     assert _q(page, ".member svg.figure").evaluate_all("els => els.map((e) => e.dataset.figure)") == ["adult-tall", "adult-small", "child", "toddler"]
     boxes = _q(page, ".member svg.figure").evaluate_all("""els => els.map((e) => { const b = e.getBBox(); return [b.y, b.y + b.height, b.height]; })""")
-    assert len({round(b[1], 1) for b in boxes}) == 1  # one common baseline
+    assert len({round(b[1], 1) for b in boxes}) == 1 and round(boxes[0][1]) == 39  # one common baseline
     heights = [b[2] / boxes[0][2] for b in boxes]
     for got, want in zip(heights, (1.0, 0.88, 0.62, 0.45)):
         assert abs(got - want) < 0.06, (got, want)
+    sizes = _q(page, ".member svg.figure").evaluate_all("els => els.map((e) => e.getBoundingClientRect().height)")
+    assert all(abs(h - 40) < 1 for h in sizes)  # drawn at 40 px, not smaller
+    assert _q(page, ".member svg.figure >> nth=0 >> path[fill-opacity]").count() == 1  # the face tone
     markup = _q(page, ".member svg.figure").evaluate_all("els => els.map((e) => e.innerHTML)")
     assert len(set(markup)) == 4  # distinct at button size
 
@@ -29,7 +32,8 @@ def test_selected_members_have_an_accent_ring_and_the_others_are_dimmed(browser)
     page = _panel(browser, plan=PLAN, members=MEMBERS)
     on, off = _q(page, ".member.on"), _q(page, ".member:not(.on)")
     assert on.count() == 1 and off.count() == 3
-    assert off.first.evaluate("(e) => getComputedStyle(e).opacity") == "0.45" and on.evaluate("(e) => getComputedStyle(e).opacity") == "1"
+    colour = lambda loc: loc.evaluate("(e) => getComputedStyle(e).color")
+    assert off.first.evaluate("(e) => getComputedStyle(e).opacity") == "1" and colour(off.first) != colour(on)  # dimmed by colour, not opacity
     assert on.evaluate("(e) => getComputedStyle(e).boxShadow") != "none" and off.first.evaluate("(e) => getComputedStyle(e).boxShadow") == "none"
 
 
@@ -137,3 +141,32 @@ def test_family_is_active_when_everyone_is_selected_by_hand(browser):
     assert page.locator("button.family.on").count() == 1 and page.locator("button.family").get_attribute("aria-pressed") == "true"
     page.locator(".member").nth(3).click()
     assert page.locator("button.family.on").count() == 0
+
+
+def test_modes_have_a_label_and_wrap_into_two_rows_without_breaking_a_label(browser):
+    page = _page(browser, PLAN, size="mobile", data=dict(DATA, party_members=MEMBERS), user="Ada X")  # 400 px wide; the form is folded away once a plan shows
+    page.evaluate("document.querySelector('details.trip').open = true")
+    assert page.locator(".modes > div").first.inner_text() == "Modes"
+    assert page.locator(".party > div").first.evaluate("(e) => getComputedStyle(e).fontSize + getComputedStyle(e).opacity") == \
+        page.locator(".modes > div").first.evaluate("(e) => getComputedStyle(e).fontSize + getComputedStyle(e).opacity")  # same style as "Travel party"
+    boxes = page.locator(".mode-box").evaluate_all("els => els.map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })")
+    assert len(boxes) == 8 and len({round(b[1]) for b in boxes}) == 2  # exactly two rows
+    assert len({round(b[2]) for b in boxes}) == 1 and len({round(b[3]) for b in boxes}) == 1  # one size
+    assert sorted({round(b[1]) for b in boxes}) and [round(b[1]) for b in boxes[:4]] == [round(boxes[0][1])] * 4
+    lines = page.locator(".mode-box .nm").evaluate_all("els => els.map((e) => [e.getBoundingClientRect().height, parseFloat(getComputedStyle(e).lineHeight)])")
+    assert all(h <= lh + 1 for h, lh in lines), lines  # every label is a single line
+    assert page.locator(".mode-box .nm").evaluate_all("els => els.every((e) => e.scrollWidth <= e.clientWidth + 1)")
+    gaps = {round(boxes[i + 1][0] - boxes[i][0] - boxes[i][2]) for i in range(3)}
+    assert gaps == {6}
+
+
+def test_screenshot_modes_dark_mobile_and_desktop(browser):
+    for size in ("mobile", "desktop"):
+        page = _page(browser, PLAN, size=size, dark=True, data=dict(DATA, party_members=MEMBERS), user="Ada X")
+        page.evaluate("document.querySelector('details.trip').open = true")
+        page.evaluate("""() => { const hm = document.querySelector('.hm');
+          hm.style.setProperty('--card-background-color', '#1c1c1c'); hm.style.setProperty('--primary-text-color', '#e1e1e1');
+          hm.style.setProperty('--primary-background-color', '#111'); }""")
+        page.click(".mode-box[data-mode=ferry]")
+        if os.environ.get("HM_SHOT_DIR"):
+            page.locator("form.trip").screenshot(path=f"{os.environ['HM_SHOT_DIR']}/gm_style_modes_{size}.png")

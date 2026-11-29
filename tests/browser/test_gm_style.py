@@ -218,23 +218,6 @@ def test_screenshots(browser, size):
         page.screenshot(path=f"{shot}/gm_style_{"phone" if size == "mobile" else size}.png")
 
 
-def test_return_trip_field_sends_return_leave_at(browser):
-    page = _page(browser, PLAN)
-    assert "Return trip: leave at" in page.locator("form.trip").inner_text()
-    assert "sets the Cambio booking end" not in page.locator("form.trip").inner_text() and page.locator(".hint").count() == 0
-    page.fill("input[name=destination]", "Ziel")
-    page.fill("input[name=return_leave_at]", "2026-12-05T18:00")
-    page.click("button[type=submit]")
-    page.wait_for_function("window.sent")
-    sent = page.evaluate("window.sent")
-    assert sent["return_leave_at"] == "2026-12-05 18:00:00" and "return_at" not in sent
-    page.evaluate("window.sent = null")
-    page.fill("input[name=return_leave_at]", "")
-    page.click("button[type=submit]")
-    page.wait_for_function("window.sent")
-    assert "return_leave_at" not in page.evaluate("window.sent")
-
-
 def test_car_share_card_shows_cambio_booking_end(browser):
     page = _page(browser, PLAN)
     assert _texts(page, ".opt >> nth=2 >> .booking") == ["Cambio booking until 18:00"]

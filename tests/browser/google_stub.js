@@ -11,10 +11,11 @@
     setMap(m) { this.m = m; } setOptions(o) { Object.assign(this.o, o); }
     getPath() { return { forEach: (f) => this.o.path.forEach(f) }; } }
   class OverlayView { setMap(m) { this.m = m; } getProjection() { return { fromContainerPixelToLatLng: (p) => ({ lat: () => 50 + p.y / 1000, lng: () => 9 + p.x / 1000 }) }; } }
+  class Circle extends Evt { constructor(o) { super(); this.o = o; (log.circles ||= []).push(this); } setMap(m) { this.m = m; } }
   class Size { constructor(w, h) { this.w = w; this.h = h; } }
   class Point { constructor(x, y) { this.x = x; this.y = y; } }
   class InfoWindow { setContent(c) { log.infoContent = c; log.closed = false; } setPosition() {} open() {} close() { log.closed = true; } }
   class LatLngBounds { extend() {} isEmpty() { return false; } }
-  window.google = { maps: { Map, Marker, Polyline, InfoWindow, OverlayView, Size, Point, LatLngBounds,
+  window.google = { maps: { Map, Marker, Polyline, InfoWindow, OverlayView, Circle, Size, Point, LatLngBounds,
     ControlPosition: { TOP_LEFT: 2, LEFT_BOTTOM: 3 }, ColorScheme: { DARK: "DARK", LIGHT: "LIGHT" }, SymbolPath: { CIRCLE: 0 } } };
 })();

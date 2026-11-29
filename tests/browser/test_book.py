@@ -20,7 +20,7 @@ def _plan(availability):
     return dict(PLAN, options=[transit, cs])
 
 
-def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=None):
+def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=None, states=None):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(5000)
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
@@ -33,13 +33,13 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=
         pre(page)  # extra routes, registered last so they win
     page.goto("https://hm.test/index.html")
     data = dict(DATA, plan=plan or _plan(availability), map_provider="osm", party_members=members or [])
-    page.evaluate("""async ([data, mode]) => {
+    page.evaluate("""async ([data, mode, states]) => {
       await import('/hamburg-mobility-panel.js?v=t');
       window.opened = []; window.open = (...a) => { window.opened.push(a); return null; }; window.calls = []; window.saved = []; window.cur = null; window.openData = null; window.mode = mode; window.release = null;
       const el = document.createElement('hamburg-mobility-panel');
       document.body.style.margin = '0'; document.body.append(el);
       el.hass = {
-        user: { name: 'Test User' },
+        user: { name: 'Test User' }, states,
         callApi: async (method, path) => { if (String(path).includes('suggest')) return []; window.reloads = (window.reloads || 0) + 1; return window.cur || data; },
         connection: { subscribeEvents: async () => () => {} },
         callWS: async (msg) => { (window.wsCalls ||= []).push(msg); if (window.planGate) await window.planGate(msg); return { response: { notes: [] } }; },
@@ -56,7 +56,7 @@ def _panel(browser, availability=AVAIL, mode="ok", plan=None, members=None, pre=
                                                         begin: '2026-12-05T10:15:00+01:00', end: '2026-12-05T18:00:00+01:00' } } };
         },
       };
-    }""", [data, mode])
+    }""", [data, mode, states or {}])
     page.wait_for_function("document.querySelector('hamburg-mobility-panel').shadowRoot.querySelectorAll('.opt').length >= 1")
     return page
 

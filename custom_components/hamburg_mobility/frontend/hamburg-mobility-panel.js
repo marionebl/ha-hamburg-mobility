@@ -58,7 +58,20 @@ class HamburgMobilityPanel extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (first) this._init();
+    if (first) this._init(); else this._syncZones();
+  }
+
+  // Home Assistant zones (not the passive ones) are drawn on the map; re-read when they change.
+  _syncZones() {
+    if (!this._view || !this._hass.states) return;
+    const zones = Object.entries(this._hass.states)
+      .filter(([id, st]) => id.startsWith("zone.") && st.attributes && !st.attributes.passive && st.attributes.latitude != null && st.attributes.longitude != null)
+      .map(([id, st]) => ({ id, name: st.attributes.friendly_name || id.slice(5), lat: Number(st.attributes.latitude), lon: Number(st.attributes.longitude),
+        radius: Number(st.attributes.radius) || 100 }));
+    const sig = JSON.stringify(zones);
+    if (sig === this._zonesSig) return;
+    this._zonesSig = sig;
+    this._view.setZones(zones);
   }
 
   set narrow(_v) {}
@@ -96,11 +109,13 @@ class HamburgMobilityPanel extends HTMLElement {
     if (!this._view) await this._useOsm(notice);
     if (!this._view) return; // no map library at all; the host shows why
     this._view.update(data);
+    this._syncZones();
     // The service stores a new plan, then fires this event.
     this._unsub = await this._hass.connection.subscribeEvents(() => this._planning || this._reload(), "hamburg_mobility_plan_updated");
   }
 
   _mount(lib, provider, notice) {
+    this._zonesSig = null; // a new map view draws the zones again
     this._host.replaceChildren();
     this._view = globalThis.HmMap.mount(this._host, lib, {
       provider, notice, dark: !!this._hass.themes?.darkMode,
