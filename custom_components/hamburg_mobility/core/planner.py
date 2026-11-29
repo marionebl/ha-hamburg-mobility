@@ -169,8 +169,13 @@ def _excluded(opt: Option, exclude: frozenset) -> bool:
     return any(l.category in cats or (l.category == "bike" and l.bike_kind in exclude) for l in opt.legs)
 
 
+# With modes switched off, the first or last stretch is often walked; Transitous caps it at 15 min by default.
+_RESTRICTED_WALK_S = 30 * 60
+
+
 async def _transit(client, o, d, when, arrive_by, profile, modes=None) -> list[Option]:
-    res = await client.plan(o, d, when, arrive_by, transit_modes=modes)
+    res = await client.plan(o, d, when, arrive_by, transit_modes=modes,
+                            max_prepost_s=_RESTRICTED_WALK_S if modes else None)
     return [_make_option("transit", legs, profile) for legs in res.itineraries if _has_transit(legs)]
 
 

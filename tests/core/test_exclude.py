@@ -126,3 +126,14 @@ async def test_bike_and_cargo_bike_do_not_affect_each_others_profiles(session, a
     assert any(o.strategy == "bike_transit" for o in (await _family(session, ["bike"])).options)
     alone = await _plan(session, ["cargo_bike"])
     assert {"bike", "bike_transit", "bike_park"} <= {o.strategy for o in alone.options}
+
+
+async def test_restricted_transit_allows_longer_walks(session, api):
+    # Without buses the last stretch is often walked; Transitous caps walks at 15 min by default.
+    await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone", exclude=["bus"])
+    (q,) = [c for c in api.calls if c.get("preTransitModes") == "WALK" and c.get("transitModes")]
+    assert q["maxPreTransitTime"] == q["maxPostTransitTime"] == "1800"  # query strings
+    api.calls.clear()
+    await plan_trip_result(session, "Hoheluftbrücke", "Blankenese", SAT, False, "alone")
+    (q,) = [c for c in api.calls if c.get("preTransitModes") == "WALK" and c.get("transitModes") != ""]
+    assert "maxPostTransitTime" not in q
