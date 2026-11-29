@@ -36,7 +36,7 @@
         background: var(--primary-background-color, #fff); }
   .hm .map { position: absolute; inset: 0; z-index: 0; }
   /* The planning panel floats on the map. */
-  .hm .side { position: absolute; top: 12px; right: 12px; bottom: 12px; width: 380px; box-sizing: border-box;
+  .hm .side { position: absolute; top: 12px; right: 12px; max-height: calc(100% - 24px); width: 380px; box-sizing: border-box;
               overflow-y: auto; padding: 12px; z-index: 1000; border-radius: 12px;
               background: var(--card-background-color, var(--primary-background-color, #fff));
               box-shadow: 0 2px 12px rgba(0,0,0,.35); }
@@ -736,6 +736,7 @@
     const adults = names.filter((n) => kind(n) === "adult");
     const kids = members.filter((m) => m.kind !== "adult");
     if (adults.length === 1 && kids.length && names.length === 1 + kids.length && kids.every((m) => names.includes(m.name))) return `${adults[0]} & Kids`;
+    if (members.length > 1 && members.every((m) => names.includes(m.name))) return "Family";
     return names.join(", ");
   }
   const SUGGEST_MIN = 3, SUGGEST_DELAY_MS = 300, MAX_STOPS = 2;

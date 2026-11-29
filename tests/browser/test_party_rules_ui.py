@@ -166,7 +166,7 @@ def test_party_summary_shortens_one_adult_plus_all_kids_to_adult_and_kids(browse
     page = _go(browser, folded=True)
     page.click(".pm-sum")
     for names, text in ((["Ada", "Cleo", "Dov"], "Ada & Kids"), (["Ben", "Cleo", "Dov"], "Ben & Kids"), (["Ada", "Cleo"], "Ada, Cleo"),
-                        (["Ada", "Ben", "Cleo", "Dov"], "Ada, Ben, Cleo, Dov"), (["Ada"], "Ada"), (["Cleo", "Dov", "Ada"], "Ada & Kids")):
+                        (["Ada", "Ben", "Cleo", "Dov"], "Family"), (["Ada", "Ben", "Cleo"], "Ada, Ben, Cleo"), (["Ada"], "Ada"), (["Cleo", "Dov", "Ada"], "Ada & Kids")):
         _pick(page, names)
         assert _summary_names(page) == text, (names, text)
 
@@ -176,6 +176,6 @@ def test_plan_title_uses_the_same_short_form(browser):
     page = _page(browser, dict(PLAN, party=["Ada", "Cleo", "Dov"]), data=data, user="Ada")
     assert "(Ada & Kids)" in page.locator(".list-head ~ .meta").first.inner_text()
     page = _page(browser, dict(PLAN, party=["Ada", "Ben", "Cleo", "Dov"]), data=data, user="Ada")
-    assert "(Ada, Ben, Cleo, Dov)" in page.locator(".list-head ~ .meta").first.inner_text()
+    assert "(Family)" in page.locator(".list-head ~ .meta").first.inner_text()
     page = _page(browser, dict(PLAN, party=["Ben", "Dov"]), data=data, user="Ada")
     assert "(Ben, Dov)" in page.locator(".list-head ~ .meta").first.inner_text()
