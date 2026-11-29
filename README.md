@@ -31,6 +31,9 @@ The home location is the `zone.home` zone. Only one instance can be added. The p
 | Getaround (GBFS v3) | free cars with live position | Public GBFS feed, refreshed every 10 minutes. |
 | StadtRAD Hamburg (GBFS v2 via DB API Marketplace) | bike stations with bike counts | Needs your own DB API Marketplace key ("Shared Mobility GBFS", Free-Plan: 1,000 calls per day). Only queried when both StadtRAD fields are set: station status every 5 minutes, discovery and station list once a day (about 290 calls per day). |
 | MILES | | Not supported yet. |
+| Station table (trainline-eu/stations) | bahn.de booking links: EVA numbers for German stations, matched by coordinates, no bahn.de API call | Bundled offline in `core/data/db_stations.csv.gz`, derived from [trainline-eu/stations](https://github.com/trainline-eu/stations) under the Open Database License (ODbL) 1.0. The derived table is shared under the same licence, see `core/data/NOTICE`; regenerate with `tools/build_db_stations.py`. |
+
+Station data: contains data from trainline-eu/stations (ODbL 1.0), (c) its contributors.
 
 Map data: OpenStreetMap contributors (default), or Google Maps when a key is set (Google's terms apply).
 

@@ -45,5 +45,3 @@ def _clear_caches():
     tr._GEOCODE_CACHE.clear()
     import hm_core.google as google
     google._PLACE_CACHE.clear(); google._PLACE_TYPES.clear()
-    import hm_core.db_booking as db_booking
-    db_booking._STATIONS.clear()

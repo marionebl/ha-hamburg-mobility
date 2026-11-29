@@ -786,7 +786,7 @@ async def plan_trip_result(
         notes.append(f"car_share: skipped, trip under {CAR_MIN_TRIP_M / 1000:.0f} km")
     for i, opt in enumerate(options, 1):
         opt.id = f"{opt.strategy}-{i}"
-    await attach_db_booking(session, options, profile.adults)
+    await attach_db_booking(options, profile.adults)
     return TripResult(options, o, d, notes, return_at)
 
 

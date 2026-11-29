@@ -1,27 +1,31 @@
 """Deep link into the bahn.de booking search for the Deutsche Bahn part of an option.
 
-bahn.de only shows results when the link carries the station ids, which its own station search returns; when that
-lookup fails the link still carries names and time and the user picks the stations on bahn.de."""
+bahn.de only shows results when the link carries HAFAS station ids. Its own station search (which would return them)
+answers 403 OPS_BLOCKED to scripted clients, so the ids are built offline: the leg's place is matched by coordinates
+against a bundled table of German stations with their EVA numbers (data/db_stations.csv.gz, see data/NOTICE). When a
+station is not within reach there is no link: bahn.de ignores a names-only link (no connections, today's date)."""
 from __future__ import annotations
 
 import asyncio
-import logging
+import csv
+import functools
+import gzip
+import io
+import math
+import pathlib
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import quote
 
-import aiohttp
-
+from .geo import haversine_m
 from .models import Option
 from .rules import BERLIN
 
-_LOGGER = logging.getLogger(__name__)
-
 SEARCH_URL = "https://www.bahn.de/buchung/fahrplan/suche#"
-ORTE_URL = "https://www.bahn.de/web/api/reiseloesung/orte"
+DATA_FILE = pathlib.Path(__file__).parent / "data" / "db_stations.csv.gz"
+MAX_STATION_M = 400
 _RAIL = frozenset({"long_distance", "regional_rail"})
 MAX_WALK_S = 10 * 60  # a walk this short between two rail legs does not end the journey
-_TIMEOUT = aiohttp.ClientTimeout(total=5)
 _ADULT = "13:16:KLASSENLOS"  # bahn.de traveller code for adults, second class (children codes are not known)
 
 
@@ -29,9 +33,6 @@ _ADULT = "13:16:KLASSENLOS"  # bahn.de traveller code for adults, second class (
 class Station:
     id: str  # HAFAS id
     ext_id: str  # EVA number
-
-
-_STATIONS: dict[str, Station] = {}  # by searched name; only hits are kept, so a failed lookup is retried later
 
 
 def rail_span(option: Option) -> tuple[int, int] | None:
@@ -55,20 +56,36 @@ def rail_span(option: Option) -> tuple[int, int] | None:
     return reach(first, -1), reach(first, 1)
 
 
-async def lookup_station(session: aiohttp.ClientSession, name: str) -> Station | None:
-    if name in _STATIONS:
-        return _STATIONS[name]
-    try:
-        async with session.get(ORTE_URL, params={"suchbegriff": name, "typ": "ALL", "limit": "10"},
-                               headers={"Accept": "application/json"}, timeout=_TIMEOUT) as resp:
-            resp.raise_for_status()
-            hits = await resp.json(content_type=None)
-        hit = next(h for h in hits if h.get("type") == "ST" and h.get("id") and h.get("extId"))
-    except (aiohttp.ClientError, TimeoutError, ValueError, StopIteration, TypeError, AttributeError) as err:
-        _LOGGER.debug("bahn.de station lookup for %r failed: %s", name, repr(err))
+@functools.lru_cache(maxsize=1)
+def load_stations() -> tuple[tuple[str, float, float, str], ...]:
+    """The bundled table as (name, lat, lon, eva). Reads a file: from async code call it in an executor."""
+    with gzip.open(DATA_FILE, "rb") as f:
+        rows = csv.reader(io.TextIOWrapper(f, encoding="utf-8", newline=""), delimiter=";")
+        next(rows)
+        return tuple((n, float(la), float(lo), eva) for n, la, lo, eva in rows)
+
+
+def _rank(station_name: str, wanted: str) -> int:
+    a, b = station_name.casefold(), wanted.casefold().strip()
+    return 0 if a == b else 1 if b and (a.startswith(b) or b.startswith(a)) else 2
+
+
+def nearest_station(lat: float, lon: float, name: str = "") -> Station | None:
+    """Station within MAX_STATION_M of the point. An exact name match wins over a prefix match ("Hamburg Hbf" over
+    "Hamburg Hbf (S-Bahn)"), a prefix match over any other name; ties go to the closer one."""
+    dlat = MAX_STATION_M / 111_000
+    dlon = dlat / max(math.cos(math.radians(lat)), 0.01)
+    best = None
+    for st_name, la, lo, eva in load_stations():
+        if abs(la - lat) > dlat or abs(lo - lon) > dlon:
+            continue
+        d = haversine_m(lat, lon, la, lo)
+        if d <= MAX_STATION_M and (best is None or (_rank(st_name, name), d) < best[0]):
+            best = ((_rank(st_name, name), d), st_name, la, lo, eva)
+    if best is None:
         return None
-    _STATIONS[name] = Station(hit["id"], str(hit["extId"]))
-    return _STATIONS[name]
+    _, st_name, la, lo, eva = best
+    return Station(f"A=1@O={st_name}@X={round(lo * 1e6)}@Y={round(la * 1e6)}@U=80@L={eva}@", eva)
 
 
 def build_url(origin: str, destination: str, departure: datetime, adults: int,
@@ -84,19 +101,21 @@ def build_url(origin: str, destination: str, departure: datetime, adults: int,
     return SEARCH_URL + "&".join(f"{k}={v}" for k, v in parts)
 
 
-async def attach_db_booking(session: aiohttp.ClientSession, options: list[Option], adults: int) -> None:
-    """Set option.db_booking where the option has a DB train. Each distinct station name is looked up once."""
+async def attach_db_booking(options: list[Option], adults: int) -> None:
+    """Set option.db_booking where the option has a DB train."""
     spans = [(o, rail_span(o)) for o in options]
     spans = [(o, s) for o, s in spans if s]
     if not spans:
         return
-    names = list(dict.fromkeys(n for o, (a, b) in spans for n in (o.legs[a].from_place.name, o.legs[b].to_place.name)))
-    found = dict(zip(names, await asyncio.gather(*(lookup_station(session, n) for n in names))))
+    await asyncio.get_running_loop().run_in_executor(None, load_stations)  # file IO off the event loop
     for o, (a, b) in spans:
         start, end = o.legs[a], o.legs[b]
         dep = start.start.astimezone(BERLIN) if start.start.tzinfo else start.start
+        f, t = start.from_place, end.to_place
+        fs, ts = nearest_station(f.lat, f.lon, f.name), nearest_station(t.lat, t.lon, t.name)
+        if not (fs and ts):
+            continue  # a link without station ids shows "Keine Verbindungen" and today's date, so offer none
         o.db_booking = {
-            "url": build_url(start.from_place.name, end.to_place.name, dep, adults,
-                             found[start.from_place.name], found[end.to_place.name]),
-            "from": start.from_place.name, "to": end.to_place.name, "departure": dep.replace(tzinfo=None).isoformat(timespec="seconds"),
+            "url": build_url(f.name, t.name, dep, adults, fs, ts),
+            "from": f.name, "to": t.name, "departure": dep.replace(tzinfo=None).isoformat(timespec="seconds"),
         }

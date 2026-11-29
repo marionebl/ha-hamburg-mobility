@@ -1,16 +1,12 @@
 """Deep link to the bahn.de booking search for the DB rail part of an option."""
-import re
 from datetime import datetime, timedelta
 
-import aiohttp
 import pytest
-from aioresponses import aioresponses
 
 from hm_core import Leg, Option, Place
-from hm_core.db_booking import attach_db_booking, build_url, rail_span
+from hm_core.db_booking import attach_db_booking, build_url, nearest_station, rail_span
 from hm_core.rules import BERLIN
 
-ORTE = re.compile(r"https://www\.bahn\.de/web/api/reiseloesung/orte.*")
 T0 = datetime(2026, 12, 23, 9, 45, tzinfo=BERLIN)
 HH = Place("Hamburg Hbf", 53.553, 10.006)
 ESSEN = Place("Essen Hbf", 51.451, 7.014)
@@ -79,49 +75,58 @@ def test_umlaut_name_is_percent_encoded():
     assert "so=N%C3%BCrnberg%20Hbf&zo=Hamburg%20Hbf" in url
 
 
-async def test_attach_resolves_stations_and_sets_link():
+@pytest.mark.parametrize("name, lat, lon, eva", [
+    ("Hamburg Hbf", 53.552734, 10.006909, "8002549"),
+    ("Essen Hbf", 51.451595, 7.013974, "8000098"),
+    ("Nürnberg Hbf", 49.4456, 11.0830, "8000284"),
+    ("Dortmund Hbf", 51.5179, 7.4593, "8000080"),
+])
+def test_nearest_station_finds_the_main_station(name, lat, lon, eva):
+    st = nearest_station(lat, lon, name)
+    assert st and st.ext_id == eva and f"L={eva}@" in st.id and st.id.startswith(f"A=1@O={name}@X=")
+
+
+def test_exact_name_beats_a_closer_prefix_match():
+    # a point nearer to "Hamburg Hbf (S-Bahn)" still gets the Hbf when the leg says "Hamburg Hbf"
+    assert nearest_station(53.55278, 10.00780, "Hamburg Hbf").ext_id == "8002549"
+    assert nearest_station(53.55278, 10.00780, "Hamburg Hbf (S-Bahn)").ext_id == "8098549"
+
+
+def test_hafas_id_has_microdegree_coordinates():
+    st = nearest_station(53.552734, 10.006909, "Hamburg Hbf")
+    assert st.id == "A=1@O=Hamburg Hbf@X=10006910@Y=53552730@U=80@L=8002549@"  # table coords are rounded to 5 decimals
+
+
+def test_place_two_km_from_any_station_gets_none():
+    assert nearest_station(53.0, 10.0, "Nowhere") is None  # open country south of Hamburg
+    assert nearest_station(53.5700, 10.0300, "Hamburg Hbf") is None  # about 2.5 km from the Hbf
+
+
+def test_url_for_hamburg_to_essen_from_the_table():
+    url = build_url("Hamburg Hbf", "Essen Hbf", T0.replace(tzinfo=None), 2,
+                    nearest_station(53.552734, 10.006909, "Hamburg Hbf"), nearest_station(51.451595, 7.013974, "Essen Hbf"))
+    assert "&soid=" in url and "L%3D8002549%40" in url.split("&soid=")[1].split("&")[0]
+    assert "L%3D8000098%40" in url.split("&zoid=")[1].split("&")[0]
+    assert "soei=8002549&zoei=8000098" in url
+
+
+async def test_attach_resolves_stations_from_the_table_without_network():
     o = option(leg("long_distance", 0, 180, HH, ESSEN))
-    with aioresponses() as m:
-        def orte(url, **kw):
-            from aioresponses import CallbackResult
-            return CallbackResult(payload={"Hamburg Hbf": ORTE_HAMBURG, "Essen Hbf": ORTE_ESSEN}[url.query["suchbegriff"]])
-        m.get(ORTE, callback=orte, repeat=True)
-        async with aiohttp.ClientSession() as s:
-            await attach_db_booking(s, [o], 2)
+    await attach_db_booking([o], 2)
     b = o.db_booking
     assert b["from"] == "Hamburg Hbf" and b["to"] == "Essen Hbf" and b["departure"] == "2026-12-23T09:45:00"
-    assert "soid=A%3D1%40O%3DHamburg%20Hbf" in b["url"] and "soei=8002549&zoei=8000098" in b["url"]
+    assert "soid=A%3D1%40O%3DHamburg%20Hbf%40X%3D" in b["url"] and "soei=8002549&zoei=8000098" in b["url"]
     assert "KLASSENLOS%3A2" in b["url"] and "hd=2026-12-23T09%3A45%3A00" in b["url"]
 
 
 async def test_attach_skips_options_without_rail():
     o = option(leg("s_bahn", 0, 10, A, B))
-    async with aiohttp.ClientSession() as s:
-        await attach_db_booking(s, [o], 1)
+    await attach_db_booking([o], 1)
     assert o.db_booking is None
 
 
-async def test_api_failure_gives_link_without_ids():
-    o = option(leg("long_distance", 0, 180, NUE, ESSEN))
-    with aioresponses() as m:
-        m.get(ORTE, status=403, payload={"status": "ERROR", "code": "OPS_BLOCKED"}, repeat=True)
-        async with aiohttp.ClientSession() as s:
-            await attach_db_booking(s, [o], 1)
-    url = o.db_booking["url"]
-    assert "so=N%C3%BCrnberg%20Hbf&zo=Essen%20Hbf" in url and "hd=2026-12-23T09%3A45%3A00" in url
-    assert "soid" not in url and "zoid" not in url and "soei" not in url and "zoei" not in url
-
-
-async def test_stations_are_looked_up_once():
-    o1 = option(leg("long_distance", 0, 180, HH, ESSEN))
-    o2 = option(leg("long_distance", 30, 180, HH, ESSEN))
-    with aioresponses() as m:
-        from aioresponses import CallbackResult
-        calls = []
-        def orte(url, **kw):
-            calls.append(url.query["suchbegriff"])
-            return CallbackResult(payload=ORTE_HAMBURG if url.query["suchbegriff"] == "Hamburg Hbf" else ORTE_ESSEN)
-        m.get(ORTE, callback=orte, repeat=True)
-        async with aiohttp.ClientSession() as s:
-            await attach_db_booking(s, [o1, o2], 1)
-    assert sorted(calls) == ["Essen Hbf", "Hamburg Hbf"]
+async def test_unresolved_station_gives_no_link():
+    for a, b in ((HH, Place("Feld", 53.0, 10.0)), (Place("Feld", 53.0, 10.0), ESSEN)):
+        o = option(leg("long_distance", 0, 180, a, b))
+        await attach_db_booking([o], 1)
+        assert o.db_booking is None

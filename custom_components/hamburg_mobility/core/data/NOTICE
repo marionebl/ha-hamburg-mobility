@@ -1,0 +1,1 @@
+db_stations.csv.gz: derived from the trainline-eu/stations dataset (https://github.com/trainline-eu/stations), (c) its contributors, licensed under the Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/1-0/. Filtered to Germany, columns name/lat/lon/eva; regenerate with tools/build_db_stations.py. This derived database is shared under the same ODbL.
