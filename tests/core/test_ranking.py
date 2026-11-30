@@ -39,6 +39,12 @@ def test_bike_only_within_90_min_is_kept_even_when_slower():
     assert "bike-85" in ids
 
 
+def test_bike_only_under_an_hour_is_kept_among_many_faster_options():
+    faster = [opt("transit", 20 + i, [("walk", 5), ("u_bahn", 15 + i)]) for i in range(5)]
+    ids, _ = pick(faster + [opt("car_share", 25, [("car", 25)]), opt("bike", 55, [("bike", 55)])])
+    assert "bike-55" in ids and len(ids) == 4
+
+
 def test_bike_only_over_90_min_is_not_forced_in():
     options = [opt("transit", 50 + i, [("walk", 5), ("u_bahn", 45 + i)]) for i in range(5)]
     ids, _ = pick(options + [opt("bike", 95, [("bike", 95)])])

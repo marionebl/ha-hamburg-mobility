@@ -117,6 +117,16 @@ class TransitousClient:
         _GEOCODE_CACHE[key] = (_time.monotonic(), places)
         return places
 
+    async def reverse_geocode(self, lat: float, lon: float) -> tuple[Place | None, Place | None]:
+        """The nearest ground transit stop and the nearest other result, for a point the router cannot snap to.
+        Flight-data stops (no modes, or only AIRPLANE) are not ground stops: an airport has them on the apron."""
+        data = await self._get("/v1/reverse-geocode", {"place": f"{lat},{lon}"})
+        ground = lambda r: r.get("type") == "STOP" and ("modes" not in r or set(r["modes"]) - {"AIRPLANE"})  # noqa: E731
+        stop = next((r for r in data if ground(r)), None)
+        other = next((r for r in data if not ground(r)), None)
+        as_place = lambda r: Place(r["name"], r["lat"], r["lon"]) if r else None  # noqa: E731
+        return as_place(stop), as_place(other)
+
     async def geocode_stops(self, text: str, n: int = 5) -> list[dict[str, Any]]:
         """Stops with their id (needed for stoptimes), Hamburg stops first."""
         data = await self._get("/v1/geocode", {"text": text, "place": HAMBURG_BIAS, "numResults": n,

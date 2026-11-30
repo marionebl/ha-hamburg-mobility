@@ -12,7 +12,7 @@ import aiohttp
 
 from .cambio import CLASS_PROFILES, _UNKNOWN_CLASS, CambioClient, CambioStation, VehicleClass
 from .cambio_account import CambioAccount, CambioError, Proposal
-from .db_booking import attach_db_booking
+from .db_booking import attach_db_booking, closest_station
 from .gbfs import GbfsStation
 from .geo import haversine_m
 from .google import GoogleClient, GoogleError
@@ -776,6 +776,9 @@ async def plan_trip_result(
         options = combined
         if not options:
             notes.append(f"stop {n}: no matching connection after the stay")
+    if not via and _unrouted(options, notes):
+        options, notes = await _plan_snapped(
+            client, session, google, contact, cambio, o, d, when, arrive_by, profile, stadtrad, ex, options, notes)
     by_end = arrive_by and not via  # with stops the trip is ranked by its final arrival
     if haversine_m(o.lat, o.lon, d.lat, d.lon) > LONG_TRIP_M and "car_share" not in ex:
         options += await _extra_options(options, profile, d, google, when, arrive_by)
@@ -788,6 +791,69 @@ async def plan_trip_result(
         opt.id = f"{opt.strategy}-{i}"
     await attach_db_booking(options, profile.adults)
     return TripResult(options, o, d, notes, return_at)
+
+
+SNAP_MAX_M = 1500  # farthest point a place may be moved to for routing
+SNAP_WALK_MIN_M = 50  # closer than this, the move needs no walk leg
+
+
+def _unrouted(options: list[Option], notes: list[str]) -> bool:
+    """Only the car found something (or nothing): MOTIS may not have been able to snap an end to a street."""
+    return not any(x.strategy != "car_share" for x in options) and any(n.endswith(": no connection found") for n in notes)
+
+
+async def _snap(client: TransitousClient, p: Place) -> Place | None:
+    try:
+        stop, other = await client.reverse_geocode(p.lat, p.lon)
+    except (TransitousError, aiohttp.ClientError, asyncio.TimeoutError):
+        stop = other = None
+    if stop is None:  # a railway station has transit; a nearby apron or shop may not
+        st = await asyncio.get_running_loop().run_in_executor(None, closest_station, p.lat, p.lon, SNAP_MAX_M)
+        stop = Place(*st) if st else None
+    hits = [h for h in (stop, other) if h and haversine_m(p.lat, p.lon, h.lat, h.lon) <= SNAP_MAX_M]
+    return hits[0] if hits else None
+
+
+async def _plan_snapped(client, session, google, contact, cambio, o: Place, d: Place, when: datetime,
+                        arrive_by: bool, profile: Profile, stadtrad, ex: frozenset, options: list[Option],
+                        notes: list[str]) -> tuple[list[Option], list[str]]:
+    """Re-plan once with the destination (then also the origin) moved to the nearest routable point, plus an
+    estimated walk to the real place. Costs reverse-geocode and plan calls only when nothing was found."""
+    d2 = await _snap(client, d)
+    o2 = None
+    for with_origin in (False, True):
+        if with_origin:
+            if (o2 := await _snap(client, o)) is None:
+                break
+        elif d2 is None:
+            continue
+        po, pd = (o2 if with_origin else None) or o, d2 or d
+        walk_o = haversine_m(o.lat, o.lon, po.lat, po.lon) * _DETOUR / _WALK_MPS
+        walk_d = haversine_m(pd.lat, pd.lon, d.lat, d.lon) * _DETOUR / _WALK_MPS
+        shifted = when - timedelta(seconds=walk_d) if arrive_by else when + timedelta(seconds=walk_o)
+        new, _ = await _plan_segment(session, client, google, contact, cambio, po, pd, shifted, arrive_by,
+                                     profile, None, stadtrad, True, ex | {"car_share"})
+        if not new:
+            continue
+        out = [x for x in options if x.strategy == "car_share"]
+        for x in new:
+            legs = list(x.legs)
+            if haversine_m(pd.lat, pd.lon, d.lat, d.lon) >= SNAP_WALK_MIN_M:
+                legs.append(_estimate_leg(pd, d, legs[-1].end, profile, False))
+            if haversine_m(o.lat, o.lon, po.lat, po.lon) >= SNAP_WALK_MIN_M:
+                w = _estimate_leg(o, po, legs[0].start, profile, False)
+                legs.insert(0, _shift(w, legs[0].start - timedelta(seconds=w.duration_s)))
+            r = _make_option(x.strategy, legs, profile)
+            out.append(dataclasses.replace(x, legs=legs, start=r.start, end=r.end, duration_s=r.duration_s,
+                                           summary=r.summary, violations=r.violations, warnings=r.warnings))
+        found = {x.strategy for x in new}
+        kept = [n for n in notes if not (n.endswith(": no connection found") and n.split(":")[0] in found)]
+        if pd is not d:
+            kept.append(f"Destination moved to {pd.name} for routing")
+        if po is not o:
+            kept.append(f"Origin moved to {po.name} for routing")
+        return out, kept
+    return options, notes
 
 
 PICKUP_NOTE = "Pick up?"

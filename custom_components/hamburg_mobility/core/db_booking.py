@@ -88,6 +88,12 @@ def nearest_station(lat: float, lon: float, name: str = "") -> Station | None:
     return Station(f"A=1@O={st_name}@X={round(lo * 1e6)}@Y={round(la * 1e6)}@U=80@L={eva}@", eva)
 
 
+def closest_station(lat: float, lon: float, max_m: float) -> tuple[str, float, float] | None:
+    """(name, lat, lon) of the closest station within max_m. Reads the table: from async code use an executor."""
+    best = min(((haversine_m(lat, lon, la, lo), n, la, lo) for n, la, lo, _ in load_stations()
+                if abs(la - lat) < 0.05 and abs(lo - lon) < 0.08), default=None)
+    return best[1:] if best and best[0] <= max_m else None
+
 def build_url(origin: str, destination: str, departure: datetime, adults: int,
               origin_station: Station | None = None, destination_station: Station | None = None) -> str:
     """departure is local time; its offset, if any, is dropped."""
