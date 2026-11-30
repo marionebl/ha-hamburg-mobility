@@ -113,6 +113,13 @@
   .hm .detail { display: none; }
   .hm .opt.open .detail { display: block; }
   .hm .opt:not(.open) .fb-controls { display: none; }
+  /* Edit, Save trip and Comment share one row; they wrap only when the card is too narrow. Forms and errors take a full row. */
+  .hm .opt-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin: 6px 0; }
+  .hm .opt-actions .edit-bar button { min-height: 44px; }
+  .hm .opt-actions .edit-ui, .hm .opt-actions .edit-bar, .hm .opt-actions .save-row, .hm .opt-actions .fb-controls { display: contents; }
+  .hm .opt-actions .edit-bar { margin: 0; }
+  .hm .opt-actions .edit-form, .hm .opt-actions .fb-form, .hm .opt-actions .edit-err, .hm .opt-actions .fb-err { flex: 1 0 100%; }
+  .hm .opt-actions .edit-err:empty, .hm .opt-actions .fb-err:empty, .hm .opt-actions .fb-form:empty { display: none; }
   .hm .steps { margin: 10px 0; }
   .hm .step, .hm .conn { display: grid; grid-template-columns: 44px 12px minmax(0, 1fr); column-gap: 8px; }
   .hm .step .where, .hm .conn .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1492,11 +1499,10 @@
 
     // Comment button, inline form and saved comments for one option card.
     function feedbackUi(opt, saved) {
-      const box = h("div", {});
       const notes = h("div", {}, saved.map(feedbackNote));
       const form = h("div", { class: "fb-form" });
       const stop = (e) => e.stopPropagation(); // do not select the option
-      box.addEventListener("click", stop);
+      notes.addEventListener("click", stop);
       const open = h("button", { type: "button", textContent: "Comment" });
       function submit(verdict, comment, buttons, err) {
         const text = comment.value.trim();
@@ -1525,8 +1531,9 @@
         form.replaceChildren(comment, h("div", { class: "fb-actions" }, no, yes, cancel), err);
         comment.focus();
       });
-      box.append(h("div", { class: "fb-controls" }, open, form), notes); // saved comments stay visible when folded
-      return box;
+      const controls = h("div", { class: "fb-controls" }, open, form);
+      controls.addEventListener("click", stop);
+      return { controls, notes }; // controls sit in the button row of the open card; saved comments stay visible when folded
     }
 
     // "Pick up" after a long-distance or regional train ride that has more legs after it: the rest of the trip becomes one car leg
@@ -1733,8 +1740,9 @@
             legList(opt),
             (opt.violations || []).map((r) => h("span", { class: "badge v" }, r.message)),
             (opt.warnings || []).map((r) => h("span", { class: "badge w" }, r.message)),
-            h("div", { class: "detail" }, stepList(opt), dbBookLink(raw, plan), editUi(raw), saveTrip(raw, plan)),
-            fb].flat().filter((x) => x != null)); // replaceChildren would print null and arrays as text
+            h("div", { class: "detail" }, stepList(opt), dbBookLink(raw, plan),
+              h("div", { class: "opt-actions" }, editUi(raw), saveTrip(raw, plan), fb ? fb.controls : null)),
+            fb ? fb.notes : null].flat().filter((x) => x != null)); // replaceChildren would print null and arrays as text
         };
         cardPaint.set(raw.id, paint);
         paint();
