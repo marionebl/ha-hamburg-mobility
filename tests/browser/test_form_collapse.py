@@ -51,3 +51,15 @@ def test_screenshots_collapsed_form(browser):
         assert _q(page, ".tsum-line").bounding_box()["width"] > 100
         if os.environ.get("HM_SHOT_DIR"):
             page.screenshot(path=f"{os.environ['HM_SHOT_DIR']}/form_collapsed_{name}.png")
+
+
+def test_summary_row_is_the_same_expanded_and_collapsed(browser):
+    page = _filled(browser)
+    row = lambda: _q(page, "details.trip > summary").evaluate(
+        "(s) => ({text: s.innerText, h: s.getBoundingClientRect().height, line: getComputedStyle(s.querySelector('.tsum-line')).display,"
+        " fs: getComputedStyle(s.querySelector('.tsum-line')).fontSize, fw: getComputedStyle(s.querySelector('.tsum-line')).fontWeight})")
+    expanded = row()
+    _q(page, "details.trip > summary").click()
+    collapsed = row()
+    assert expanded == collapsed and collapsed["line"] != "none"
+    assert "New trip" not in expanded["text"] and _q(page, ".tsum-label").count() == 0

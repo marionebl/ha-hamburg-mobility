@@ -153,8 +153,6 @@
   .hm details.trip > summary { display: flex; min-height: 44px; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; list-style: none; }
   .hm details.trip > summary::-webkit-details-marker { display: none; }
   .hm details.trip > summary .tsum-line { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 14px; }
-  .hm details.trip > summary .tsum-label { flex: 1 1 auto; }
-  .hm details.trip[open] > summary .tsum-line, .hm details.trip:not([open]) > summary .tsum-label { display: none; }
   .hm details.trip > summary svg { flex: none; width: 20px; height: 20px; transition: transform .15s; }
   .hm details.trip[open] > summary svg { transform: rotate(180deg); }
   .hm .trip label { display: block; margin-bottom: 8px; font-size: 12px; opacity: .85; }
@@ -1277,11 +1275,11 @@
     });
 
     // On a phone the form folds away once a plan is shown.
-    // The summary row has a chevron; collapsed it shows one line: places, time and party. A click is the user's choice and stays
+    // The summary row has a chevron; the one line (places, time, party) shows expanded and collapsed alike. A click is the user's choice and stays
     // while a route is open; with no route the form starts expanded again.
     const tsumChev = svgFrom('<path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>');
     const tsumLine = h("span", { class: "tsum-line" });
-    const tsum = h("summary", {}, h("span", { class: "tsum-label" }, "New trip"), tsumLine, tsumChev);
+    const tsum = h("summary", {}, tsumLine, tsumChev);
     const details = h("details", { class: "trip", open: true }, tsum, form);
     let userFold = null;
     tsum.addEventListener("click", () => { userFold = details.open ? "closed" : "open"; });
