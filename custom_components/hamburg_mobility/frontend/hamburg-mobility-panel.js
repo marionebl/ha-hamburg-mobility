@@ -149,6 +149,9 @@ class HamburgMobilityPanel extends HTMLElement {
         return res;
       },
       bookCambio: (proposal_id) => this._hass.callService("hamburg_mobility", "cambio_book", { proposal_id, confirm: true }, undefined, false, true),
+      cambioAvailability: (data) => this._svc("cambio_availability", data),
+      cambioBookings: async () => (await this._svc("cambio_bookings", {})).bookings || [],
+      cancelCambio: (booking_id) => this._svc("cambio_cancel", { booking_id, confirm: true }),
       planTrip: (data) => this._plan(data),
       postFeedback: (body) => this._hass.callApi("POST", "hamburg_mobility/feedback", body),
     });

@@ -249,6 +249,14 @@
   .hm .saved-item .when { font-size: 12px; opacity: .75; }
   .hm .saved-item .chips { margin: 4px 0; }
   .hm .saved-item .fb-actions button { min-height: 36px; }
+  .hm details.cambio { margin-bottom: 12px; }
+  .hm details.cambio > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+  .hm .cambio label { display: block; margin-bottom: 8px; font-size: 12px; opacity: .85; }
+  .hm .cambio input, .hm .cambio select { box-sizing: border-box; width: 100%; min-height: 44px; margin-top: 2px; padding: 0 8px; font: inherit;
+        font-size: 16px; color: inherit; background: var(--card-background-color, #fff); border: 1px solid rgba(128,128,128,.6); border-radius: 8px; }
+  .hm .cambio .cb-item { border: 1px solid rgba(128,128,128,.35); border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+  .hm .cambio .cb-item .cb-note { font-size: 12px; color: #7a4b00; }
+  .hm .cambio h3 { margin: 12px 0 4px; font-size: 14px; }
   .hm .book-row { margin: 6px 0 2px; }
   .hm .book-row .confirm-book { margin: 4px 0 6px; }
   .hm .db-book { display: inline-block; margin: 6px 0 2px; padding: 8px 12px; border-radius: 6px; background: #c8102e; color: #fff; text-decoration: none; font-size: 13px; }
@@ -1337,6 +1345,120 @@
     };
   }
 
+  // Standalone Cambio booking: check availability, then book or cancel; the service is only called after the second click.
+  function cambioForm(opts) {
+    let stations = [], home = null, props = [], note = null, bookErr = null, bookings = null;
+    const booked = new Map(); // proposal id -> booking id
+    let busy = false;
+    const station = h("select", { class: "cb-station", ariaLabel: "Station" });
+    const klass = h("select", { class: "cb-class", ariaLabel: "Vehicle class" });
+    const start = new Date(Math.ceil(Date.now() / 900000) * 900000);
+    const begin = h("input", { type: "datetime-local", class: "cb-begin", value: localInput(start) });
+    const end = h("input", { type: "datetime-local", class: "cb-end", value: localInput(new Date(start.getTime() + 3 * 3600000)) });
+    const check = h("button", { type: "button", class: "cb-check primary", textContent: "Check availability" });
+    const msg = h("div", { class: "err", hidden: true });
+    const results = h("div", {});
+    const bookingsBox = h("div", {});
+    const el = h("details", { class: "cambio" }, h("summary", {}, "Cambio"),
+      h("label", {}, "Station", station), h("label", {}, "Vehicle class", klass),
+      h("label", {}, "From", begin), h("label", {}, "Until", end), check, msg, results,
+      h("h3", {}, "Upcoming bookings"), bookingsBox);
+    const say = (t) => { msg.textContent = t || ""; msg.hidden = !t; };
+    const span = (b, e) => `${dateShort(b)} ${time(b)}–${time(e)}`;
+    function fillClasses() {
+      const st = stations.find((x) => x.id === station.value);
+      klass.replaceChildren(...((st && st.classes) || []).filter((c) => c.id).map((c) => h("option", { value: c.id, textContent: c.name })));
+    }
+    station.addEventListener("change", fillClasses);
+    function drawStations() {
+      const d = (s) => (home ? haversineKm(home, [s.lat, s.lon]) : 0);
+      const list = [...stations].sort((a, b) => d(a) - d(b) || a.name.localeCompare(b.name));
+      const sig = list.map((s) => s.id).join("|");
+      if (sig === station.dataset.sig) return;
+      station.dataset.sig = sig;
+      const keep = station.value;
+      station.replaceChildren(...list.map((s) => h("option", { value: s.id, textContent: s.name })));
+      if (list.some((s) => s.id === keep)) station.value = keep;
+      fillClasses();
+    }
+    function drawProposals() {
+      results.replaceChildren(...props.map((p) => {
+        const row = h("div", { class: "cb-item cb-prop" });
+        const off = p.requested_station === false || p.requested_class === false || p.requested_period === false;
+        row.append(h("b", {}, p.station_name || ""), h("div", {}, p.class_name || ""), h("div", {}, span(p.begin, p.end)),
+          off ? h("div", { class: "cb-note" }, "Differs from your request") : null);
+        if (booked.has(p.id)) { row.append(h("div", { class: "booked" }, `Booked (booking ${booked.get(p.id)})`)); return row; }
+        const book = h("button", { type: "button", class: "cb-book", textContent: "Book" });
+        if (p.range_required) { // no range input here: an e-car is booked in the Cambio app
+          book.disabled = true;
+          row.append(book, h("div", { class: "cb-note" }, "Needs a projected range (electric car), book it in the Cambio app"));
+        } else {
+          book.addEventListener("click", () => confirmStep(row, p));
+          row.append(book);
+        }
+        return row;
+      }), note ? h("div", { class: "err" }, note) : null, bookErr ? h("div", { class: "book-err" }, bookErr) : null);
+    }
+    function confirmStep(row, p) {
+      const yes = h("button", { type: "button", class: "confirm-book-yes danger", textContent: "Confirm booking" });
+      const no = h("button", { type: "button", class: "confirm-book-no", textContent: "Cancel" });
+      no.addEventListener("click", drawProposals);
+      yes.addEventListener("click", async () => {
+        if (busy) return; // no double booking
+        busy = true; yes.disabled = true; no.disabled = true; bookErr = null;
+        try {
+          const res = await opts.bookCambio(p.id);
+          const b = (res && res.response && res.response.booking) || {};
+          booked.set(p.id, b.id || "?");
+          refreshBookings();
+        } catch (e) {
+          bookErr = `Could not book: ${errorText(e)}. The proposal may have expired, check again.`;
+        } finally { busy = false; drawProposals(); }
+      });
+      row.replaceChildren(h("div", { class: "confirm-book" }, h("b", {}, p.station_name || ""), h("div", {}, p.class_name || ""), h("div", {}, span(p.begin, p.end))),
+        h("div", { class: "fb-actions" }, yes, no));
+    }
+    function drawBookings() {
+      if (!bookings) return;
+      bookingsBox.replaceChildren(...(bookings.length ? bookings.map((b) => {
+        const row = h("div", { class: "cb-item cb-booking" }, h("b", {}, b.station || ""), h("div", {}, `${b.class || ""}${b.vehicle ? ` (${b.vehicle})` : ""}`), h("div", {}, span(b.begin, b.end)));
+        const cancel = h("button", { type: "button", class: "cb-cancel", textContent: "Cancel booking" });
+        cancel.addEventListener("click", () => {
+          const yes = h("button", { type: "button", class: "cb-cancel-yes danger", textContent: "Confirm cancellation" });
+          const no = h("button", { type: "button", class: "cb-cancel-no", textContent: "Keep" });
+          no.addEventListener("click", drawBookings);
+          yes.addEventListener("click", async () => {
+            if (yes.disabled) return;
+            yes.disabled = true; no.disabled = true;
+            try { await opts.cancelCambio(b.id); await refreshBookings(); } catch (e) { drawBookings(); bookingsBox.prepend(h("div", { class: "book-err" }, `Could not cancel: ${errorText(e)}`)); }
+          });
+          cancel.replaceWith(h("div", { class: "fb-actions" }, yes, no));
+        });
+        row.append(cancel);
+        return row;
+      }) : [h("div", { class: "from" }, "No upcoming bookings")]));
+    }
+    async function refreshBookings() {
+      try { bookings = (await opts.cambioBookings()).filter((b) => !b.cancelled); drawBookings(); } catch (e) { bookingsBox.replaceChildren(h("div", { class: "err" }, errorText(e))); }
+    }
+    el.addEventListener("toggle", () => { if (el.open) refreshBookings(); });
+    check.addEventListener("click", async () => {
+      say(""); props = []; note = null; bookErr = null;
+      if (!station.value || !klass.value || !begin.value || !end.value) { say("Choose a station, a class and both times"); drawProposals(); return; }
+      check.disabled = true;
+      try {
+        props = (await opts.cambioAvailability({ station_id: station.value, vehicle_class: klass.value, begin: serviceTime(begin.value), end: serviceTime(end.value) })).proposals || [];
+        if (!props.length) note = "No car is free for that request";
+      } catch (e) { say(errorText(e)); } finally { check.disabled = false; }
+      drawProposals();
+    });
+    return {
+      el,
+      setStations(list) { stations = list || []; drawStations(); },
+      setHome(pos) { home = pos; drawStations(); },
+    };
+  }
+
   // lib is Leaflet's L (default) or google.maps with opts.provider === "google".
   function mount(host, lib, opts) {
     opts = opts || {};
@@ -1350,7 +1472,8 @@
     const savedBox = opts.listSaved ? h("details", { class: "saved" }, h("summary", {}, "Routes")) : null;
     const savedList = h("div", {});
     if (savedBox) savedBox.append(savedList);
-    side.append(...(trip ? [trip.el] : []), ...(savedBox ? [savedBox] : []), list);
+    const cambio = opts.cambioAvailability ? cambioForm(opts) : null;
+    side.append(...(trip ? [trip.el] : []), ...(cambio ? [cambio.el] : []), ...(savedBox ? [savedBox] : []), list);
     const menu = h("div", { class: "map-menu", hidden: true });
     host.append(h("div", { class: opts.dark ? "hm dark" : "hm" }, mapEl, menu, side));
 
@@ -1399,6 +1522,8 @@
     }
     // hass.states -> shortcuts to the other people: only with GPS, a user, and more than 300 m from the current user.
     const setHass = (hass) => {
+      const hs = hass && hass.states && hass.states["zone.home"], ha = hs && hs.attributes;
+      if (cambio) cambio.setHome(ha && ha.latitude != null && ha.longitude != null ? [Number(ha.latitude), Number(ha.longitude)] : null);
       if (!trip) return;
       const st = (hass && hass.states) || {}, uid = hass && hass.user && hass.user.id;
       const pos = (s) => (s && s.attributes && s.attributes.latitude != null && s.attributes.longitude != null ? [Number(s.attributes.latitude), Number(s.attributes.longitude)] : null);
@@ -1979,6 +2104,7 @@
           else if (!lastData.plan) savedBox.open = false;
         }
         lastData = data;
+        if (cambio) cambio.setStations(data.cambio);
         currentPlan = data.plan;
         partyMembers = data.party_members || [];
         const sig = data.plan ? data.plan.options.map((o) => o.id).join("|") : "";
