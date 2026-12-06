@@ -132,6 +132,8 @@ class HamburgMobilityPanel extends HTMLElement {
       resetLegs: async (data) => { await this._hass.callService("hamburg_mobility", "reset_legs", data, undefined, false, true); await this._reload(); },
       suggest: async (q, session) => this._hass.callApi("GET", `hamburg_mobility/suggest?q=${encodeURIComponent(q)}&session=${encodeURIComponent(session || "")}`),
       placeLabel: (id) => this._hass.callApi("GET", `hamburg_mobility/place?id=${encodeURIComponent(id)}`),
+      // A place the user keeps: a passive HA zone (needs an admin user).
+      createZone: (z) => this._hass.callWS({ type: "zone/create", name: z.name, latitude: z.lat, longitude: z.lon, radius: 50, passive: true, icon: "mdi:map-marker" }),
       savePlan: (data) => this._svc("plan_save", data),
       listSaved: async () => ((await this._svc("plans_saved", { limit: 100 })).plans || []),
       openPlan: async (data) => { await this._svc("plan_open", data); this._routeParam(data.id); this._openedRoute = data.id; await this._reload(); },

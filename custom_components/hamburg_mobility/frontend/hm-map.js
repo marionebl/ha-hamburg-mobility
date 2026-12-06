@@ -47,6 +47,14 @@
   .hm.dark .gm-style-iw-tc::after { background: #2d2e30 !important; }
   .hm.dark .gm-style-iw, .hm.dark .gm-style-iw * { color: #e8eaed; }
   .hm.dark .gm-style-iw button span { background-color: #e8eaed !important; }
+  /* Google's info window forced scrollbars (overflow: scroll) even for one line. */
+  .hm .gm-style-iw-d { overflow: auto !important; }
+  .hm .pin-pop { min-width: 160px; }
+  .hm .pin-pop button { margin-top: 6px; padding: 4px 10px; border: 1px solid #1a73e8; border-radius: 6px; background: #fff; color: #1a73e8; cursor: pointer; font: inherit; }
+  .hm .pin-pop .pin-row { display: flex; gap: 6px; margin-top: 6px; }
+  .hm .pin-pop .pin-row button { margin-top: 0; }
+  .hm .pin-pop .pin-name { flex: 1; min-width: 0; padding: 3px 6px; font: inherit; }
+  .hm .pin-pop .err, .hm .pin-pop .pin-done { margin-top: 6px; font-size: 13px; }
   .hm h2 { margin: 0 0 8px; font-size: 16px; }
   .hm .meta { font-size: 12px; opacity: .75; margin-bottom: 8px; }
   .hm .err { background: #fff3e0; color: #7a4b00; border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; font-size: 12px; }
@@ -1530,7 +1538,7 @@
         }
       });
       for (const [p, label] of [[plan.origin, "Start"], [plan.destination, "Destination"]]) {
-        view.pin(p.lat, p.lon, label, `${label}: ${p.name}`);
+        view.pin(p.lat, p.lon, label, pinContent(`${label}: ${p.name}`, p));
       }
     }
 
@@ -1593,6 +1601,30 @@
         catch (x) { err.textContent = errorText(x); b.disabled = false; }
       });
       return h("div", { class: "pickup-row" }, b, err);
+    }
+
+    // Pin popup: the text, and (when the host can create zones) a quick "Save as area" that adds a passive zone.
+    function pinContent(text, p) {
+      if (!opts.createZone) return text;
+      const err = h("div", { class: "err" });
+      const box = h("div", { class: "pin-pop" }, h("div", {}, text));
+      const btn = h("button", { type: "button", class: "pin-save", textContent: "Save as area" });
+      btn.addEventListener("click", () => {
+        const name = h("input", { type: "text", class: "pin-name", value: p.name || "" });
+        const ok = h("button", { type: "button", class: "pin-ok", textContent: "Save" });
+        const row = h("div", { class: "pin-row" }, name, ok);
+        btn.replaceWith(row);
+        name.focus();
+        ok.addEventListener("click", async () => {
+          const n = name.value.trim();
+          if (!n || ok.disabled) return;
+          ok.disabled = true; err.textContent = "";
+          try { await opts.createZone({ name: n, lat: p.lat, lon: p.lon }); row.replaceWith(h("div", { class: "pin-done" }, `Saved as area "${n}"`)); }
+          catch (x) { err.textContent = `Could not save: ${errorText(x)}`; ok.disabled = false; }
+        });
+      });
+      box.append(btn, err);
+      return box;
     }
 
     // Mode icons and line badges; Google leaves out walks under 2 minutes.
