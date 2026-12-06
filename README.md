@@ -148,6 +148,8 @@ Optional. With your Cambio username and password (the login of my.cambio-carshar
 | `cambio_bookings` | Lists your bookings (`id`, `station`, `class`, `vehicle`, `begin`, `end`, `cancelled`). | No |
 | `cambio_cancel` | `booking_id`, `confirm: true`. Cancels the booking, fees can apply. | Possibly |
 
+**Panel form.** The Mobility panel has a collapsed "Cambio" section for a plain booking without a planned trip: pick a station (nearest to the Home zone first), a class and the times (default: next quarter hour, three hours), then "Check availability" (`cambio_availability`). Each proposal has a Book button that shows station, class and times and calls `cambio_book` only after "Confirm booking"; proposals that differ from the request are marked, and electric cars that need a projected range cannot be booked there. "Upcoming bookings" (`cambio_bookings`) lists your bookings, each with a Cancel button that asks again before `cambio_cancel`.
+
 **Booking confirmation rule.** `cambio_book` and `cambio_cancel` refuse without `confirm: true` and make no request to Cambio. An assistant must call them only after you explicitly agreed to that exact proposal or booking. Both also need the PIN in the options. Without a configured account every `cambio_*` service raises an error that says so.
 
 **Unofficial.** Cambio publishes no API for this. The endpoints and field names were read from Cambio's own web app (my.cambio-carsharing.de, version 1.0.102) and can change without notice. The OAuth client id and secret in the code are the public ones shipped in that web app. Use it only with your own account.
