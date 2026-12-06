@@ -215,6 +215,9 @@
                   background: #5c7cfa; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); border: 2px solid #fff; box-sizing: border-box; }
   .hm .zone-dot.home { background: #e8710a; }
   .hm .zone-dot ha-icon { --mdc-icon-size: 16px; color: #fff; display: flex; width: 16px; height: 16px; }
+  .hm .person-dot { width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #1a73e8; color: #fff;
+    font: 600 12px/1 sans-serif; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); pointer-events: none; }
+  .hm .person-dot.gm { position: absolute; margin: 0; transform: translate(-50%, -50%); }
   .hm .zone-dot.gm { position: absolute; margin: 0; transform: translate(-50%, -50%); }
   .hm .map-menu { position: absolute; z-index: 1300; min-width: 170px; padding: 4px 0; border-radius: 8px; overflow: hidden;
                   background: var(--card-background-color, #fff); color: var(--primary-text-color, #202124); box-shadow: 0 2px 10px rgba(0,0,0,.45); }
@@ -506,6 +509,7 @@
     const picks = L.layerGroup().addTo(map); // start and destination chosen on the map
     const pins = {};
     const zoneLayer = L.layerGroup().addTo(map);
+    const peopleLayer = L.layerGroup().addTo(map);
     // The panel container may get its size after mount.
     setTimeout(() => map.invalidateSize(), 0);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
@@ -520,6 +524,14 @@
         for (const z of zones) {
           L.marker([z.lat, z.lon], { keyboard: false, zIndexOffset: -500, hmZone: z.id,
             icon: L.divIcon({ className: "hm-zone", html: zoneDot(z, onZone), iconSize: [0, 0] }) }).addTo(zoneLayer);
+        }
+      },
+      // Live positions of the people: a round marker with their initials, above the zones.
+      setPeople(people) {
+        peopleLayer.clearLayers();
+        for (const q of people) {
+          L.marker([q.lat, q.lon], { interactive: false, keyboard: false, zIndexOffset: -400, hmPerson: q.id,
+            icon: L.divIcon({ className: "hm-person", html: personDot(q), iconSize: [0, 0] }) }).addTo(peopleLayer);
         }
       },
       // Right-click (and the long-press the panel detects) offers directions from or to a point.
@@ -588,6 +600,7 @@
     const specs = [], live = []; // transfer marker specs and the markers on the map, per option
     const ll = (lat, lon) => ({ lat, lng: lon });
     const zoneItems = [];
+    const peopleItems = [];
     // A click on a base-map place (the event carries placeId): no Google info window, the panel takes the place.
     let poiFn = null;
     map.addListener("click", (e) => {
@@ -640,6 +653,23 @@
           ov.hmZone = z.id;
           ov.setMap(map);
           zoneItems.push(ov);
+        }
+      },
+      setPeople(people) {
+        for (const o of peopleItems) o.setMap(null);
+        peopleItems.length = 0;
+        for (const q of people) {
+          const ov = new gm.OverlayView();
+          let el = null;
+          ov.onAdd = () => { el = personDot(q); el.classList.add("gm"); ov.getPanes().overlayLayer.append(el); };
+          ov.draw = () => {
+            const proj = ov.getProjection(), p = proj && el && proj.fromLatLngToDivPixel(ll(q.lat, q.lon));
+            if (p) { el.style.left = `${p.x}px`; el.style.top = `${p.y}px`; }
+          };
+          ov.onRemove = () => { if (el) el.remove(); el = null; };
+          ov.hmPerson = q.id;
+          ov.setMap(map);
+          peopleItems.push(ov);
         }
       },
       onPoi(fn) { poiFn = fn; },
@@ -737,6 +767,14 @@
     el.title = z.name; el.dataset.zone = z.id;
     el.append(zoneIcon(z.icon || "mdi:map-marker"));
     el.addEventListener("click", (e) => { e.stopPropagation(); onTap(z, e.clientX, e.clientY); });
+    return el;
+  }
+  // A person on the map: a round marker with the initials, the name as the tooltip.
+  function personDot(q) {
+    const el = document.createElement("div");
+    el.className = "person-dot";
+    el.title = q.name; el.dataset.person = q.id;
+    el.textContent = q.name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
     return el;
   }
   function strokeIcon(markup, cls) { const svg = svgFrom(markup); svg.setAttribute("class", cls); return svg; }
@@ -1416,8 +1454,13 @@
       }
       const sig = JSON.stringify(out);
       if (sig !== peopleSig) { peopleSig = sig; trip.setPeople(out); }
+      // Map markers: every person with a position (the current user too).
+      const dots = people.filter(([, s]) => s.state !== "unknown" && s.state !== "unavailable" && pos(s))
+        .map(([id, s]) => ({ id, name: (s.attributes && s.attributes.friendly_name) || id.slice(7), lat: pos(s)[0], lon: pos(s)[1] }));
+      const dsig = JSON.stringify(dots);
+      if (dsig !== dotsSig) { dotsSig = dsig; view.setPeople(dots); }
     };
-    let peopleSig = null;
+    let peopleSig = null, dotsSig = null;
     const showZones = (zones) => { if (trip) trip.setZones(zones || []); view.setZones(zones || [], (z, cx, cy) => { if (trip) openMenu(z.lat, z.lon, cx, cy, z); }); };
     if (trip && view.onPoi) {
       view.onPoi(async (id) => {
