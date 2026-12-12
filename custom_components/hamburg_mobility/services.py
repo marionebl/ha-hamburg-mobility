@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import copy
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import aiohttp
 import voluptuous as vol
+from homeassistant.components.recorder import get_instance
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
@@ -19,11 +20,12 @@ from .core import (
     EDIT_MODES, GoogleClient, GoogleError, Place, edit_legs, estimate_drive, is_bike_restricted, pick_class, plan_trip_result, profile_for, reset_legs,
 )
 from .core.gbfs import GbfsStation
+from .core.track import Fix, analyze as analyze_track
 from .core.geo import compact_geometry, encode_polyline, haversine_m
 from .core.rules import BERLIN
 from .saved_plans import DRAFT, PLANNED, strip_geometry, summary
 from .core.models import Place
-from .data import HmData, entry_contact, google_server_key, party_members, resolve_place, resolve_stop, settings
+from .data import HmData, home_location, entry_contact, google_server_key, party_members, resolve_place, resolve_stop, settings
 
 _NETWORK_ERRORS = (TransitousError, aiohttp.ClientError, TimeoutError)
 
@@ -47,6 +49,11 @@ SHARING_SCHEMA = vol.Schema({
     vol.Optional("location"): cv.string,
     vol.Optional("radius_m", default=1000): vol.All(vol.Coerce(int), vol.Range(min=50, max=20000)),
     vol.Optional("kinds", default=list(KINDS)): vol.All(cv.ensure_list, [vol.In(KINDS)]),
+})
+TRACK_SCHEMA = vol.Schema({
+    vol.Required("entity_id"): cv.entity_id,
+    vol.Optional("since"): cv.datetime,
+    vol.Optional("until"): cv.datetime,
 })
 DEPARTURES_SCHEMA = vol.Schema({
     vol.Required("stop"): cv.string,
@@ -441,6 +448,49 @@ async def _departures(call: ServiceCall) -> ServiceResponse:
          "realtime": x.real_time, "track": x.track} for x in deps]}
 
 
+def _read_fixes(hass: HomeAssistant, entity_id: str, since: datetime, until: datetime) -> list[Fix]:
+    """Every location report of a tracker in the window, from the recorder (runs in the executor)."""
+    from homeassistant.components.recorder import history
+
+    states = history.get_significant_states(
+        hass, since, until, [entity_id], None, True, False, False, False).get(entity_id, [])
+    fixes = []
+    for st in states:
+        a = st.attributes
+        if a.get("latitude") is None or a.get("longitude") is None:
+            continue
+        fixes.append(Fix(st.last_updated, float(a["latitude"]), float(a["longitude"]),
+                         a.get("speed") if isinstance(a.get("speed"), (int, float)) and a["speed"] >= 0 else None,
+                         a.get("gps_accuracy"), st.state))
+    return fixes
+
+
+async def _track_trip(call: ServiceCall) -> ServiceResponse:
+    """How a tracked person travels right now: vehicle, journey phase and arrival at home."""
+    d = _data(call.hass)
+    entry = call.hass.config_entries.async_loaded_entries(DOMAIN)[0]
+    client = TransitousClient(async_get_clientsession(call.hass), entry_contact(entry))
+    until = _berlin(call.data.get("until")) if call.data.get("until") else dt_util.utcnow()
+    since = _berlin(call.data["since"]) if call.data.get("since") else until - timedelta(hours=36)
+    entity = call.data["entity_id"]
+    if call.hass.states.get(entity) is None:
+        raise ServiceValidationError(f"{entity} does not exist")
+    fixes = await get_instance(call.hass).async_add_executor_job(_read_fixes, call.hass, entity, since, until)
+    last_home = max((i for i, f in enumerate(fixes) if f.state == "home"), default=None)
+    outing = fixes[last_home:] if last_home is not None else fixes  # the walk from home starts the trip
+    now_ts = until.timestamp()
+    for key in [k for k in d.track_cache if k[2] * 600 > now_ts - 2400 or k[2] * 600 < now_ts - 6 * 3600]:
+        del d.track_cache[key]  # recent timetable windows change with real-time data, old ones are not needed
+    home = home_location(call.hass)
+    zone = call.hass.states.get("zone.home")
+    try:
+        result = await analyze_track(outing, home, zone.name if zone else "Home", until, client, d.track_cache)
+    except _NETWORK_ERRORS as err:
+        raise HomeAssistantError(f"Trip tracking failed: {err}") from err
+    result["fixes_used"] = len(outing)
+    return result
+
+
 async def _bike_rules(call: ServiceCall) -> ServiceResponse:
     when = _berlin(call.data.get("when"))
     restricted, reason = is_bike_restricted(when)
@@ -580,6 +630,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         ("plan_trip", _plan_trip, PLAN_SCHEMA),
         ("sharing_nearby", _sharing_nearby, SHARING_SCHEMA),
         ("departures", _departures, DEPARTURES_SCHEMA),
+        ("track_trip", _track_trip, TRACK_SCHEMA),
         ("bike_rules", _bike_rules, BIKE_RULES_SCHEMA),
         ("cambio_availability", _cambio_availability, CAMBIO_AVAILABILITY_SCHEMA),
         ("cambio_book", _cambio_book, CAMBIO_BOOK_SCHEMA),

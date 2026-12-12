@@ -366,6 +366,24 @@
           "description": "Saved plan id"
         }
       }
+    },
+    "track_trip": {
+      "name": "Track trip",
+      "description": "How a tracked person is travelling right now: phase of the journey, way of travel, matched vehicle with delay, rough place and estimated arrival at home.",
+      "fields": {
+        "entity_id": {
+          "name": "Tracker",
+          "description": "A device_tracker or person that has GPS attributes."
+        },
+        "since": {
+          "name": "Since",
+          "description": "Start of the window to read. Default: 36 hours before until."
+        },
+        "until": {
+          "name": "Until",
+          "description": "End of the window. Default: now."
+        }
+      }
     }
   }
 }

@@ -131,6 +131,19 @@ data:
 
 Response: `restricted`, `reason`, `at`.
 
+### `hamburg_mobility.track_trip`
+
+```yaml
+action: hamburg_mobility.track_trip
+data:
+  entity_id: device_tracker.phone
+  # since / until replay an earlier window
+```
+
+Reads the location reports that a tracker has stored since it was last home and says how its owner travels: `phase` (`at_home`, `outbound`, `at_place` after 90 minutes within 1.5 km, `leaving_place`, `returning`), `mode` (`walk`, `bike`, `car`, `u_bahn`, `s_bahn`, `regional_rail`, `long_distance`, `bus`, `tram`, `ferry`, `plane` or `stationary`), `vehicle` when one fits (`line`, `trip_id`, `from`, `to`, `headsign`, `delay_min`, `real_time`), `legs` so far, a rough `area` name and `eta` (arrival at the home zone: from the vehicle's next stop while on a vehicle, else from the position, `if_leaving_now` while she is still at a place).
+
+A report is matched to a vehicle when it lies on the vehicle's line at the time the vehicle passes there (Transitous `map/trips`, which carries DB real-time delays). One vehicle is kept over many reports, and a vehicle that runs the other way is rejected. Reports come from the recorder, so the tracker must be recorded. The service keeps no location history of its own.
+
 ## Cambio account
 
 Optional. With your Cambio username and password (the login of my.cambio-carsharing.de) the planner knows whether a car is actually free, and an assistant can book it for you.
@@ -194,6 +207,7 @@ Cost, as far as I know it (check the SKU pages before relying on this): Text Sea
 - Seat counts of Cambio vehicle classes come from Cambio's open data descriptions where they state them (M Kombi, M Hochdachkombi, L Transporter L, M Transporter M); the other seat counts and all load sizes are assumptions.
 - The last plan is kept in memory only and is empty after a restart.
 - A trip over a long distance returns many similar options.
+- `track_trip` matches HVV vehicles on their timetable only. A phone reports a location every few minutes at best, so a short ride or a change of train can be missed, and two trains on the same line a few minutes apart can be confused.
 
 ## Development
 

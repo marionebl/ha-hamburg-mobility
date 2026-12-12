@@ -165,6 +165,19 @@ class TransitousClient:
         convert = lambda its: [[parse_leg(l, labels) for l in it["legs"]] for it in its]  # noqa: E731
         return PlanResult(convert(data.get("itineraries", [])), convert(data.get("direct", [])))
 
+    async def map_trips(self, south_west: tuple[float, float], north_east: tuple[float, float],
+                        start: datetime, end: datetime) -> list[dict[str, Any]]:
+        """Vehicle segments (one per stop pair) with times, real-time flag and geometry in a box and time window."""
+        iso = lambda d: d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        return await self._get("/v5/map/trips", {
+            "min": f"{south_west[0]:.5f},{south_west[1]:.5f}", "max": f"{north_east[0]:.5f},{north_east[1]:.5f}",
+            "startTime": iso(start), "endTime": iso(end), "zoom": 14,
+        })
+
+    async def trip(self, trip_id: str) -> dict[str, Any]:
+        """One vehicle run with its stops and real-time state."""
+        return await self._get("/v5/trip", {"tripId": trip_id})
+
     async def stoptimes(self, stop_id: str, n: int = 5, when: datetime | None = None) -> list[Departure]:
         params: dict[str, Any] = {"stopId": stop_id, "n": n}
         if when:

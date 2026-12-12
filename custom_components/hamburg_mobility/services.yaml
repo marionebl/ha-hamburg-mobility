@@ -392,3 +392,20 @@ plan_delete:
       required: true
       selector:
         text:
+track_trip:
+  description: "How a tracked person is travelling right now, from the location reports a tracker has stored since the person left home. Returns the journey phase (at_home, outbound, at_place, leaving_place, returning), the way of travel now (walk, bike, car, u_bahn, s_bahn, regional_rail, long_distance, bus, ...), the vehicle when one fits (line, trip_id, from and to stop, headsign, delay in minutes, whether the delay is real-time), the legs of the trip so far, a rough place name and an estimated arrival at home. A vehicle is matched by comparing each report with the public timetable and real-time data (Transitous): the report must lie on the vehicle's line at the time the vehicle passes there. HVV real-time data is not available through Transitous, so HVV vehicles are matched on their timetable. Give since and until to replay an earlier window."
+  fields:
+    entity_id:
+      required: true
+      example: "device_tracker.phone"
+      description: "A device_tracker or person that has GPS attributes."
+      selector:
+        entity:
+    since:
+      description: "Start of the window to read. Naive times are Europe/Berlin. Default: 36 hours before until. Only the part after the last time the tracker was home is used."
+      selector:
+        datetime:
+    until:
+      description: "End of the window. Default: now."
+      selector:
+        datetime:

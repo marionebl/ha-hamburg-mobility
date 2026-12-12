@@ -34,6 +34,7 @@ class HmData:
     last_plan: dict[str, Any] | None = None  # full result incl. geometry, for the map
     feedback: FeedbackStore | None = None
     saved_plans: SavedPlansStore | None = None
+    track_cache: dict = field(default_factory=dict)  # Transitous vehicle lists per box and 10 minutes
 
 
 type HmConfigEntry = ConfigEntry[HmData]
