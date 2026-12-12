@@ -479,7 +479,7 @@ async def _track_trip(call: ServiceCall) -> ServiceResponse:
     last_home = max((i for i, f in enumerate(fixes) if f.state == "home"), default=None)
     outing = fixes[last_home:] if last_home is not None else fixes  # the walk from home starts the trip
     now_ts = until.timestamp()
-    for key in [k for k in d.track_cache if k[2] * 600 > now_ts - 2400 or k[2] * 600 < now_ts - 6 * 3600]:
+    for key in [k for k in d.track_cache if k[2] * 600 > now_ts - 2400 or k[2] * 600 < now_ts - 40 * 3600]:
         del d.track_cache[key]  # recent timetable windows change with real-time data, old ones are not needed
     home = home_location(call.hass)
     zone = call.hass.states.get("zone.home")

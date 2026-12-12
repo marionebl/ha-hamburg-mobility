@@ -6,6 +6,7 @@ Fixes without a match are classified by speed.
 """
 from __future__ import annotations
 
+import asyncio
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -201,17 +202,29 @@ _SWITCH = 4.0  # cost of changing from one vehicle to another between two fixes
 _BOARD = 1.5  # cost of getting on or off
 
 
-async def _candidates(fix: Fix, speed: float | None, heading: float | None, source: SegmentSource, cache: dict) -> dict[str, tuple[float, Segment]]:
+def _box_key(fix: Fix) -> tuple[int, int, int]:
     r = 0.02  # about 2 km per box step
-    key = (round(fix.lat / r), round(fix.lon / r), int(fix.t.timestamp() // 600))
-    if key not in cache:
-        sw = ((key[0] - 1) * r, (key[1] - 1) * r)
-        ne = ((key[0] + 1) * r, (key[1] + 1) * r)
-        start = datetime.fromtimestamp(key[2] * 600 - 900, fix.t.tzinfo)
-        end = datetime.fromtimestamp(key[2] * 600 + 1500, fix.t.tzinfo)
-        cache[key] = [s for s in (parse_segment(x) for x in await source(sw, ne, start, end)) if s]
+    return round(fix.lat / r), round(fix.lon / r), int(fix.t.timestamp() // 600)
+
+
+async def _fetch_boxes(keys: set, tz, source: SegmentSource, cache: dict) -> None:
+    """Fetch the vehicle lists of the boxes not cached yet, four at a time (Transitous asks for low load)."""
+    r = 0.02
+    gate = asyncio.Semaphore(4)
+
+    async def one(key):
+        async with gate:
+            sw, ne = ((key[0] - 1) * r, (key[1] - 1) * r), ((key[0] + 1) * r, (key[1] + 1) * r)
+            start = datetime.fromtimestamp(key[2] * 600 - 900, tz)
+            end = datetime.fromtimestamp(key[2] * 600 + 1500, tz)
+            cache[key] = [s for s in (parse_segment(x) for x in await source(sw, ne, start, end)) if s]
+
+    await asyncio.gather(*(one(k) for k in keys if k not in cache))
+
+
+def _candidates(fix: Fix, speed: float | None, heading: float | None, cache: dict) -> dict[str, tuple[float, Segment]]:
     best: dict[str, tuple[float, Segment]] = {}
-    for seg in cache[key]:
+    for seg in cache.get(_box_key(fix), []):
         sc = score_segment(seg, fix, speed, relaxed=seg.category in _LONG_RUN, heading=heading)
         if sc is not None and (seg.trip_id not in best or sc < best[seg.trip_id][0]):
             best[seg.trip_id] = (sc, seg)
@@ -226,10 +239,11 @@ async def match_fixes(fixes: list[Fix], source: SegmentSource, cache: dict | Non
     cache = cache if cache is not None else {}
     placed = [Placed(f, classify_speed(v), None, v) for i, f in enumerate(fixes) for v in [_derived_speed(fixes, i)]]
     n = len(placed)
-    cands: list[dict[str, tuple[float, Segment]]] = []
-    for i, p in enumerate(placed):
-        near_fast = any(placed[j].speed is not None and placed[j].speed > 3 for j in (i - 1, i, i + 1) if 0 <= j < n)
-        cands.append(await _candidates(p.fix, p.speed, _heading(fixes, i), source, cache) if near_fast else {})
+    near_fast = [any(placed[j].speed is not None and placed[j].speed > 3 for j in (i - 1, i, i + 1) if 0 <= j < n)
+                 for i in range(n)]
+    if n:
+        await _fetch_boxes({_box_key(placed[i].fix) for i in range(n) if near_fast[i]}, placed[0].fix.t.tzinfo, source, cache)
+    cands = [_candidates(p.fix, p.speed, _heading(fixes, i), cache) if near_fast[i] else {} for i, p in enumerate(placed)]
     # state None = no vehicle
     cost: list[dict[str | None, float]] = []
     back: list[dict[str | None, str | None]] = []
