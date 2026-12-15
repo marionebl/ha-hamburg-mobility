@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import holidays
 
-from .models import TRANSIT_CATEGORIES, Leg, Option, Profile, RuleResult
+from .models import TRANSIT_CATEGORIES, BikeBattery, Leg, Option, Profile, RuleResult
 
 BERLIN = ZoneInfo("Europe/Berlin")
 
@@ -122,3 +122,32 @@ def check_option(option: Option, profile: Profile) -> tuple[list[RuleResult], li
             add("warning", "long_distance_reservation", i,
                 f"Bike needs a reservation on long-distance trains ({label}).")
     return violations, warnings
+
+
+BATTERY_RESERVE_PCT = 20  # less than this left at the end counts as cutting it close
+
+
+def _ago(age_s: int) -> str:
+    return f"{round(age_s / 60)} min ago" if age_s < 7200 else f"{round(age_s / 3600)} h ago"
+
+
+def check_battery(option: Option, battery: BikeBattery | None) -> list[RuleResult]:
+    """Warn when the charge may not carry the cargo bike through the rides of this option (one way)."""
+    if battery is None:
+        return []
+    ridden = [(i, l) for i, l in enumerate(option.legs) if l.category == "bike" and l.bike_kind == "cargo_bike"]
+    km = sum(l.distance_m for _, l in ridden) / 1000
+    if not ridden or km <= 0:
+        return []
+    need = km / battery.range_km * 100
+    left = battery.soc - need
+    seen = f"Maki battery {battery.soc:.0f} % (seen {_ago(battery.age_s)})"
+    if left < 0:
+        msg = f"{seen} may not last {km:.1f} km: it needs about {need:.0f} %."
+        rule = "cargo_battery_insufficient"
+    elif left < BATTERY_RESERVE_PCT:
+        msg = f"{seen} is cutting it close for {km:.1f} km: about {left:.0f} % left on arrival."
+        rule = "cargo_battery_tight"
+    else:
+        return []
+    return [RuleResult(rule, "warning", ridden[0][0], msg)]

@@ -16,8 +16,8 @@ from .db_booking import attach_db_booking, closest_station
 from .gbfs import GbfsStation
 from .geo import haversine_m
 from .google import GoogleClient, GoogleError
-from .models import TRANSIT_CATEGORIES, PROFILES, Leg, Option, Place, Profile, RuleResult, _Serializable
-from .rules import BERLIN, check_option
+from .models import TRANSIT_CATEGORIES, PROFILES, BikeBattery, Leg, Option, Place, Profile, RuleResult, _Serializable
+from .rules import BERLIN, check_battery, check_option
 from .transitous import TransitousClient, TransitousError
 
 _LOGGER = logging.getLogger(__name__)
@@ -727,7 +727,7 @@ async def plan_trip_result(
     google_key: str | None = None, max_options: int | None = MAX_OPTIONS,
     return_leave_at: datetime | None = None, stadtrad: list[GbfsStation] | None = None,
     via: list[str | Place | tuple[float, float]] | None = None, stay_min: list[int] | None = None,
-    exclude: list[str] | None = None,
+    exclude: list[str] | None = None, bike_battery: BikeBattery | None = None,
 ) -> TripResult:
     """max_options=None returns every option, rule breakers ranked last (used by tests of the strategies).
     via: up to two stops, stay_min the minutes spent at each. With arrive_by the arrival time applies to the
@@ -789,6 +789,7 @@ async def plan_trip_result(
         notes.append(f"car_share: skipped, trip under {CAR_MIN_TRIP_M / 1000:.0f} km")
     for i, opt in enumerate(options, 1):
         opt.id = f"{opt.strategy}-{i}"
+        opt.warnings += check_battery(opt, bike_battery)
     await attach_db_booking(options, profile.adults)
     return TripResult(options, o, d, notes, return_at)
 

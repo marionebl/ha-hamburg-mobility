@@ -90,6 +90,14 @@ class Option(_Serializable):
 
 
 @dataclass
+class BikeBattery(_Serializable):
+    """Last known charge of the cargo bike, with its age: the sensor is unknown while the bike is away."""
+    soc: float  # percent
+    age_s: int
+    range_km: float  # distance one full charge lasts when loaded
+
+
+@dataclass
 class Departure(_Serializable):
     line: str | None
     headsign: str | None

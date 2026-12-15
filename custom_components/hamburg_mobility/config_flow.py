@@ -12,7 +12,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from .const import (
-    CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_GOOGLE_MAPS_API_KEY,
+    CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_BIKE_BATTERY, CONF_BIKE_RANGE_KM, CONF_CONTACT, CONF_GOOGLE_MAPS_API_KEY,
     CONF_GOOGLE_SERVER_API_KEY, CONF_PARTY_MEMBERS, CONF_PARTY_RULES, CONF_STADTRAD_API_KEY, CONF_STADTRAD_CLIENT_ID, CONF_STOPS, DOMAIN,
 )
 from .core import CambioAccount, CambioAuthError, CambioError, parse_party_members, parse_party_rules
@@ -24,6 +24,8 @@ SCHEMA = vol.Schema({
     vol.Optional(CONF_STOPS): _TEXT,
     vol.Optional(CONF_PARTY_MEMBERS): _TEXT,
     vol.Optional(CONF_PARTY_RULES): _TEXT,
+    vol.Optional(CONF_BIKE_BATTERY): _TEXT,
+    vol.Optional(CONF_BIKE_RANGE_KM): vol.All(vol.Coerce(float), vol.Range(min=5, max=200)),
     vol.Optional(CONF_STADTRAD_CLIENT_ID): _TEXT,
     vol.Optional(CONF_STADTRAD_API_KEY): _SECRET,
     vol.Optional(CONF_CAMBIO_USERNAME): _TEXT,
@@ -34,7 +36,7 @@ SCHEMA = vol.Schema({
 })
 _LOGGER = logging.getLogger(__name__)
 _CAMBIO_KEYS = (CONF_CAMBIO_USERNAME, CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN)
-_CLEARABLE = (*_CAMBIO_KEYS, CONF_PARTY_MEMBERS, CONF_PARTY_RULES, CONF_GOOGLE_MAPS_API_KEY, CONF_GOOGLE_SERVER_API_KEY)
+_CLEARABLE = (*_CAMBIO_KEYS, CONF_BIKE_BATTERY, CONF_BIKE_RANGE_KM, CONF_PARTY_MEMBERS, CONF_PARTY_RULES, CONF_GOOGLE_MAPS_API_KEY, CONF_GOOGLE_SERVER_API_KEY)
 
 
 async def _validate(hass: HomeAssistant, data: dict[str, Any]) -> tuple[dict[str, str], str]:

@@ -25,7 +25,7 @@ from .core.geo import compact_geometry, encode_polyline, haversine_m
 from .core.rules import BERLIN
 from .saved_plans import DRAFT, PLANNED, strip_geometry, summary
 from .core.models import Place
-from .data import HmData, home_location, entry_contact, google_server_key, party_members, resolve_place, resolve_stop, settings
+from .data import HmData, bike_battery, home_location, entry_contact, google_server_key, party_members, resolve_place, resolve_stop, settings
 
 _NETWORK_ERRORS = (TransitousError, aiohttp.ClientError, TimeoutError)
 
@@ -187,7 +187,7 @@ async def _plan_trip(call: ServiceCall) -> ServiceResponse:
             google_server_key(entry),
             return_leave_at=_berlin(p["return_leave_at"]) if p.get("return_leave_at") else None,
             via=[_place(hass, v) for v in p.get("via", [])], stay_min=p.get("stay_min"),
-            exclude=p.get("exclude"),
+            exclude=p.get("exclude"), bike_battery=await bike_battery(hass, entry),
             stadtrad=[GbfsStation(**s) for s in d.stadtrad.data["stations"]] if d.stadtrad else None)
     except ValueError as err:  # place not found
         raise ServiceValidationError(str(err)) from err

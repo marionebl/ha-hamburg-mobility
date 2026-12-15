@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.components.recorder import get_instance
 from homeassistant.helpers.location import has_location
+from homeassistant.util import dt as dt_util
 
-from .core.models import Place
+from .core.models import BikeBattery, Place
 from .const import (
     CONF_CAMBIO_PASSWORD, CONF_CAMBIO_PIN, CONF_CAMBIO_USERNAME, CONF_CONTACT, CONF_GOOGLE_SERVER_API_KEY, CONF_STADTRAD_API_KEY,
-    CONF_PARTY_MEMBERS, CONF_PARTY_RULES, CONF_STADTRAD_CLIENT_ID, CONF_STOPS,
+    CONF_BIKE_BATTERY, CONF_BIKE_RANGE_KM, CONF_PARTY_MEMBERS, CONF_PARTY_RULES, DEFAULT_BIKE_RANGE_KM, CONF_STADTRAD_CLIENT_ID, CONF_STOPS,
 )
 from .coordinator import DeparturesCoordinator, SourceCoordinator
 from .core import CambioAccount, TransitousClient, parse_party, parse_party_members, parse_party_rules
@@ -133,3 +136,40 @@ async def resolve_stop(client: TransitousClient, text: str) -> dict[str, Any]:
     return stops[0]
 
 
+
+def _numeric(state) -> float | None:
+    try:
+        return float(state.state)
+    except (TypeError, ValueError):
+        return None
+
+
+def _last_numeric(hass: HomeAssistant, entity_id: str, until: datetime) -> tuple[float, datetime] | None:
+    """Newest numeric value of the last 7 days from the recorder, and when it stopped being current
+    (the next state's time). Runs in the executor."""
+    from homeassistant.components.recorder import history
+
+    states = history.get_significant_states(
+        hass, until - timedelta(days=7), until, [entity_id], None, True, False, False, True).get(entity_id, [])
+    for i in range(len(states) - 1, -1, -1):
+        if (value := _numeric(states[i])) is not None:
+            end = states[i + 1].last_updated if i + 1 < len(states) else states[i].last_updated
+            return value, end
+    return None
+
+
+async def bike_battery(hass: HomeAssistant, entry: ConfigEntry) -> BikeBattery | None:
+    """Last known charge of the cargo bike. The sensor is unknown while the bike is away, so then the
+    recorder gives the last value and its age."""
+    s = settings(entry)
+    entity_id = (s.get(CONF_BIKE_BATTERY) or "").strip()
+    if not entity_id:
+        return None
+    rng = float(s.get(CONF_BIKE_RANGE_KM) or DEFAULT_BIKE_RANGE_KM)
+    state = hass.states.get(entity_id)
+    if state is not None and (live := _numeric(state)) is not None:
+        return BikeBattery(live, 0, rng)
+    found = await get_instance(hass).async_add_executor_job(_last_numeric, hass, entity_id, dt_util.utcnow())
+    if found is None:
+        return None
+    return BikeBattery(found[0], max(0, int((dt_util.utcnow() - found[1]).total_seconds())), rng)
